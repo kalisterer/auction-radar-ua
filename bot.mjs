@@ -45,7 +45,7 @@ const CATEGORIES = [
     icon: "🚗",
     name: "Авто та транспорт",
     tag: "#Авто",
-    queries: ["автомобіль", "транспортний засіб", "легковий"],
+    keywords: ["автомобіль", "легковий", "вантажний", "причіп", "трактор", "volkswagen", "toyota", "renault", "skoda", "ford", "bmw", "audi", "mercedes", "opel", "nissan", "hyundai", "kia", "ваз", "газ", "транспортний"],
     hooks: [
       "Держава зливає авто за ціною старого велосипеда, поки всі шукають на автобазарах 🤯",
       "Перекупи ненавидять цей сайт, але це офіційний державний аукціон 👇",
@@ -57,7 +57,7 @@ const CATEGORIES = [
     icon: "🏠",
     name: "Нерухомість та земля",
     tag: "#Нерухомість",
-    queries: ["квартира", "будинок", "приміщення"],
+    keywords: ["квартира", "будинок", "будівля", "приміщення", "гараж", "земельна", "ділянка", "нежитлове", "склад", "офіс", "магазин"],
     hooks: [
       "Нерухомість від банків та держави на 40-50% дешевше ринку — більшість навіть не знає, що це відкрито для всіх 🔥",
       "Поки всі скаржаться на ціни на квадратні метри, ось що виставили на офіційні торги 👇",
@@ -69,7 +69,7 @@ const CATEGORIES = [
     icon: "📦",
     name: "Техніка, обладнання та речі",
     tag: "#Техніка_та_речі",
-    queries: ["обладнання", "комп'ютер", "меблі"],
+    keywords: ["обладнання", "комп'ютер", "ноутбук", "меблі", "генератор", "верстат", "телефон", "техніка", "інструмент", "апарат", "система", "комплект"],
     hooks: [
       "Банки та держустанови розпродають техніку та обладнання за копійки — ось свіжий лот 👇",
       "Готовий бізнес або техніка для дому за пів ціни на офіційному аукціоні України ⚡️",
@@ -96,41 +96,19 @@ function getRiskTrafficLight(text) {
   return "🟢 ЗЕЛЕНИЙ (Прямий продаж майна, стандартні умови)";
 }
 
-function extractPrice(text) {
-  const idx = text.indexOf("грн");
-  if (idx === -1) return 0;
-  const tail = text.slice(Math.max(0, idx - 35), idx).replace(/\s+/g, "").replace(",", ".");
-  const nums = tail.match(/\d+(\.\d+)?/g);
-  return nums ? parseFloat(nums[nums.length - 1]) : 0;
-}
-
-async function fetchLotData(lotUrl) {
-  try {
-    const res = await fetch(lotUrl, {
-      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
-    });
-    const html = await res.text();
-    const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-    const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    let fullTitle = "";
-    if (h1Match) fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    else if (titleTagMatch) fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
-
-    let photoUrl = null;
-    const nextImgs = [...html.matchAll(/url=(https%3A%2F%2F[^&"']+)/gi)].map(m => decodeURIComponent(m[1]));
-    const rawImgs = [...html.matchAll(/(?:src|content)="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
-    for (const u of [...nextImgs, ...rawImgs]) {
-      const low = u.toLowerCase();
-      if ((low.includes("procedure.") || low.includes("docs.") || low.includes("cdn.") || /\.(jpg|jpeg|png|webp)/i.test(low)) &&
-          !low.includes(".svg") && !low.includes("default.") && !low.includes("logo") && !low.includes("icon")) {
-        photoUrl = u;
-        break;
-      }
-    }
-    return { fullTitle, photoUrl, bodyText: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
-  } catch {
-    return { fullTitle: "", photoUrl: null, bodyText: "" };
+function collectObjects(obj, out = []) {
+  if (!obj || typeof obj !== "object") return out;
+  if (Array.isArray(obj)) {
+    for (const item of obj) collectObjects(item, out);
+    return out;
   }
+  if ((obj.auctionId || obj.auctionID) && (obj.title || obj.description)) {
+    out.push(obj);
+  }
+  for (const val of Object.values(obj)) {
+    if (val && typeof val === "object") collectObjects(val, out);
+  }
+  return out;
 }
 
 async function sendPhotoToTelegram(lot) {
@@ -141,7 +119,7 @@ async function sendPhotoToTelegram(lot) {
     const contentType = imgRes.headers.get("content-type") || "image/jpeg";
     if (!contentType.startsWith("image/") || contentType.includes("svg")) return false;
     const arrayBuffer = await imgRes.arrayBuffer();
-    if (arrayBuffer.byteLength < 5000) return false;
+    if (arrayBuffer.byteLength < 4000) return false;
 
     const blob = new Blob([arrayBuffer], { type: contentType });
     const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
@@ -175,6 +153,7 @@ async function sendPhotoToTelegram(lot) {
     return false;
   }
 }
+
 async function publishToThreads(lot) {
   if (!THREADS_TOKEN || !THREADS_USER_ID || !lot.photoUrl) return;
   try {
@@ -201,41 +180,68 @@ async function publishToThreads(lot) {
   } catch {}
 }
 
-async function findAndPublishForCategory(cat) {
-  for (const q of cat.queries) {
-    for (let page = 1; page <= 3; page++) {
-      const searchUrl = `https://prozorro.` + `sale/auction/?query=${encodeURIComponent(q)}&page=${page}`;
-      const html = await (await fetch(searchUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const links = [...new Set([...html.matchAll(/href="([^"]*\/auction\/[A-Z0-9-]+[^"]*)"/gi)].map(m => m[1]))];
-
-      for (const rawLink of links) {
-        const lotUrl = rawLink.startsWith("http") ? rawLink : "https://prozorro." + "sale" + rawLink;
-        const slug = lotUrl.split("/").pop();
-        if (!slug || sentLots.includes(slug)) continue;
-
-        const details = await fetchLotData(lotUrl);
-        if (!details.fullTitle || !details.photoUrl) continue;
-        const price = extractPrice(details.bodyText);
-        if (price < 1000 || price > MAX_PRICE) continue;
-
-        const fullContext = details.fullTitle + " " + details.bodyText.slice(0, 2000);
-        const lot = { id: slug, title: details.fullTitle.slice(0, 320), price, cat, regionTag: detectRegionTag(fullContext), risk: getRiskTrafficLight(fullContext), url: lotUrl, photoUrl: details.photoUrl };
-
-        if (await sendPhotoToTelegram(lot)) {
-          sentLots.push(slug);
-          console.log(`✅ TG [${cat.name}] з ФОТО: ${lot.title.slice(0, 45)}...`);
-          await publishToThreads(lot);
-          return true;
-        }
-      }
+async function runDailyPlan() {
+  let allRawLots = [];
+  for (let page = 1; page <= 5; page++) {
+    const url = "https://prozorro." + `sale/auction/?page=${page}`;
+    const html = await (await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+    const match = html.match(/<script id="__NEXT_DATA__"[^>]*>([\s\S]*?)<\/script>/);
+    if (match) {
+      try {
+        const json = JSON.parse(match[1]);
+        allRawLots.push(...collectObjects(json));
+      } catch {}
     }
   }
-  console.log(`⚠️ Для [${cat.name}] переглянуто 3 сторінки — нових лотів із фото поки немає.`);
-  return false;
-}
+  console.log(`🔎 Зібрано лотів із 5 сторінок каталогу: ${allRawLots.length}`);
 
-async function runDailyPlan() {
-  for (const cat of CATEGORIES) await findAndPublishForCategory(cat);
+  for (const cat of CATEGORIES) {
+    let foundForCat = false;
+    for (const raw of allRawLots) {
+      const id = raw.auctionId || raw.auctionID || raw.id;
+      if (!id || sentLots.includes(id)) continue;
+
+      const title = typeof raw.title === "object" ? (raw.title.uk || "") : (raw.title || "");
+      const desc = typeof raw.description === "object" ? (raw.description.uk || "") : (raw.description || "");
+      const fullText = `${title} ${desc}`.trim();
+      const lower = fullText.toLowerCase();
+
+      if (!cat.keywords.some(k => lower.includes(k))) continue;
+
+      const price = Number(raw.value?.amount || raw.startingPrice?.amount || raw.price || 0);
+      if (price < 1000 || price > MAX_PRICE) continue;
+
+      let photoUrl = raw.thumbnailUrl || raw.imageUrl || raw.mainImage?.url || null;
+      if (!photoUrl && Array.isArray(raw.documents)) {
+        const imgDoc = raw.documents.find(d => (d.format || "").startsWith("image/") || /\.(jpg|jpeg|png|webp)/i.test(d.url || ""));
+        if (imgDoc) photoUrl = imgDoc.url;
+      }
+      if (!photoUrl || photoUrl.includes(".svg") || photoUrl.includes("default.")) continue;
+      if (!photoUrl.startsWith("http")) photoUrl = "https://prozorro." + "sale" + photoUrl;
+
+      const lot = {
+        id,
+        title: title.slice(0, 320),
+        price,
+        cat,
+        regionTag: detectRegionTag(fullText),
+        risk: getRiskTrafficLight(fullText),
+        url: "https://prozorro." + "sale/auction/" + id,
+        photoUrl
+      };
+
+      if (await sendPhotoToTelegram(lot)) {
+        sentLots.push(id);
+        foundForCat = true;
+        console.log(`✅ TG [${cat.name}] з ФОТО: ${lot.title.slice(0, 45)}...`);
+        await publishToThreads(lot);
+        break;
+      }
+    }
+    if (!foundForCat) console.log(`⚠️ Для [${cat.name}] поки немає нових лотів із фото.`);
+  }
+
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1500), null, 2));
 }
+
 runDailyPlan();
