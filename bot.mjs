@@ -74,14 +74,18 @@ function extractPrice(rawBeforeGrn) {
 }
 
 function findRealPhoto(htmlChunk) {
-  const og = htmlChunk.match(/property="og:image"\s+content="([^"]+)"/i) || htmlChunk.match(/content="([^"]+)"\s+property="og:image"/i);
-  if (og && !og[1].includes(".svg") && !og[1].includes("default.")) return og[1];
-
-  const imgs = [...htmlChunk.matchAll(/<img[^>]+src="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
-  for (const src of imgs) {
-    const low = src.toLowerCase();
+  const nextImgs = [...htmlChunk.matchAll(/url=(https%3A%2F%2F[^&"']+)/gi)].map(m => decodeURIComponent(m[1]));
+  for (const u of nextImgs) {
+    const low = u.toLowerCase();
     if (!low.includes(".svg") && !low.includes("default.") && !low.includes("logo") && !low.includes("icon")) {
-      return src;
+      return u;
+    }
+  }
+  const directImgs = [...htmlChunk.matchAll(/(?:src|content)="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
+  for (const u of directImgs) {
+    const low = u.toLowerCase();
+    if ((low.includes("prozorro") || low.includes("cdn") || low.includes("docs")) && !low.includes(".svg") && !low.includes("default.") && !low.includes("logo")) {
+      return u;
     }
   }
   return null;
@@ -93,16 +97,14 @@ async function getLotDetails(lotUrl) {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
     });
     const html = await res.text();
-
-    let fullTitle = "";
     const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
     const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    let fullTitle = "";
     if (h1Match) {
       fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
     } else if (titleTagMatch) {
       fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
     }
-
     const photo = findRealPhoto(html);
     const bodyText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     return { fullTitle, photo, bodyText };
@@ -113,7 +115,6 @@ async function getLotDetails(lotUrl) {
 
 async function sendPhotoPost(lot) {
   if (!lot.photo) return false;
-
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
   const cleanTitle = lot.title.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
@@ -147,7 +148,6 @@ async function sendPhotoPost(lot) {
     })
   });
   const photoData = await photoRes.json();
-  if (!photoData.ok) console.log("Помилка фото TG:", photoData.description, lot.photo);
   return photoData.ok;
 }
 
@@ -163,7 +163,7 @@ async function runRadar() {
   const savedCatalog = [];
 
   for (let i = 0; i < parts.length - 1; i++) {
-    const before = parts[i].slice(-3000);
+    const before = parts[i].slice(-3500);
     const after = (parts[i + 1] || "").slice(0, 1500);
     const cardHtml = before + "грн" + after;
 
