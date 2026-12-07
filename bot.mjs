@@ -69,20 +69,35 @@ async function getLotDetails(lotUrl) {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
     });
     const html = await res.text();
+
+    let fullTitle = "";
     const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
-    const fullTitle = h1Match ? h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() : "";
+    const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+    if (h1Match) {
+      fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    } else if (titleTagMatch) {
+      fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
+    }
 
     let photo = null;
-    const imgMatches = [...html.matchAll(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
-    for (const img of imgMatches) {
-      if (!img.includes(".svg") && !img.includes("logo") && !img.includes("icon")) {
-        photo = img;
-        break;
+    const ogImg = html.match(/property="og:image"\s+content="([^"]+)"/i) || html.match(/content="([^"]+)"\s+property="og:image"/i);
+    if (ogImg && !ogImg[1].includes(".svg") && !ogImg[1].includes("default")) {
+      photo = ogImg[1];
+    }
+    if (!photo) {
+      const imgMatches = [...html.matchAll(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
+      for (const img of imgMatches) {
+        if (!img.includes(".svg") && !img.includes("logo") && !img.includes("icon") && !img.includes("default")) {
+          photo = img;
+          break;
+        }
       }
     }
-    return { fullTitle, photo };
+
+    const bodyText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    return { fullTitle, photo, bodyText };
   } catch {
-    return { fullTitle: "", photo: null };
+    return { fullTitle: "", photo: null, bodyText: "" };
   }
 }
 
@@ -90,10 +105,12 @@ async function sendTelegram(lot) {
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
 
+  const cleanTitle = lot.title.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+
   const caption =
     `⚡️ <b>АУКЦІОН ДО 1 МЛН ГРН</b> <i>(${kyivTime} Київ)</i>\n` +
     `📍 <b>Регіон:</b> ${lot.regionTag}\n\n` +
-    `🏷 <b>Що продається:</b>\n${lot.title}\n\n` +
+    `🏷 <b>Що продається:</b>\n${cleanTitle}\n\n` +
     `💰 <b>Стартова ціна:</b> ${lot.price.toLocaleString("uk-UA")} грн\n\n` +
     `🚦 <b>Світлофор ризику:</b>\n${lot.risk}\n\n` +
     `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи на майданчику перед ставкою.</i>\n\n` +
@@ -130,6 +147,7 @@ async function sendTelegram(lot) {
       chat_id: TARGET_CHAT,
       text: caption,
       parse_mode: "HTML",
+      disable_web_page_preview: true,
       reply_markup: keyboard
     })
   });
@@ -146,37 +164,44 @@ async function runRadar() {
 
   let published = 0;
   for (let i = 0; i < parts.length - 1; i++) {
-    const chunk = parts[i].slice(-3000);
-    const cleanText = chunk.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    const price = extractPrice(cleanText);
+    const before = parts[i].slice(-3000);
+    const after = (parts[i + 1] || "").slice(0, 1500);
+    const cardHtml = before + "грн" + after;
 
+    const cleanBefore = before.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    const price = extractPrice(cleanBefore);
     if (price < 1000 || price > MAX_PRICE) continue;
 
     let lotUrl = siteUrl;
-    const urlMatch = chunk.match(/href="([^"]*\/auction\/[^"]+)"/);
+    const urlMatch = cardHtml.match(/href="([^"]*\/auction\/[A-Z0-9-]+[^"]*)"/i);
     if (urlMatch) {
       lotUrl = urlMatch[1].startsWith("http") ? urlMatch[1] : "https://prozorro." + "sale" + urlMatch[1];
     }
 
+    let title = "";
     let photo = null;
-    const imgMatch = chunk.match(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/i);
-    if (imgMatch && !imgMatch[1].includes(".svg")) photo = imgMatch[1];
+    let extraText = cleanBefore;
 
-    let title = cleanText.slice(-300);
     if (lotUrl !== siteUrl) {
       const details = await getLotDetails(lotUrl);
       if (details.fullTitle) title = details.fullTitle;
       if (details.photo) photo = details.photo;
+      if (details.bodyText) extraText = details.fullTitle + " " + details.bodyText.slice(0, 2000);
     }
 
-    const lotId = title.slice(0, 45) + "_" + price;
-    if (sentLots.includes(lotId) || title.length < 25) continue;
+    if (!title) {
+      const sentences = cleanBefore.split(/(?<=[.!?])\s+/);
+      title = sentences.slice(1).join(" ").trim() || cleanBefore;
+    }
+
+    const lotId = (lotUrl !== siteUrl ? lotUrl : title.slice(0, 45)) + "_" + price;
+    if (sentLots.includes(lotId) || title.length < 15) continue;
 
     const ok = await sendTelegram({
-      title: title.slice(0, 380),
+      title: title.slice(0, 350),
       price,
-      regionTag: detectRegionTag(title),
-      risk: getRiskTrafficLight(title),
+      regionTag: detectRegionTag(extraText),
+      risk: getRiskTrafficLight(extraText),
       url: lotUrl,
       photo
     });
@@ -189,7 +214,7 @@ async function runRadar() {
   }
 
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-500), null, 2));
-  console.log(`✅ Готово! Опубліковано нових лотів: ${published}`);
+  console.log(`✅ Готово! Опубліковано повних лотів: ${published}`);
 }
 
 runRadar();
