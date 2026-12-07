@@ -2,6 +2,8 @@
 
 const BOT_TOKEN = process.env.BOT_TOKEN || "8934221612:AAHAN1AH-tNFTSva-c2epken7Ao3tGzfkd8";
 const TARGET_CHAT = process.env.TARGET_CHAT || "@auction_radar_ua";
+const THREADS_TOKEN = process.env.THREADS_TOKEN || "";
+const THREADS_USER_ID = process.env.THREADS_USER_ID || "";
 const MAX_PRICE = 1000000;
 
 const DB_FILE = "sent.json";
@@ -38,11 +40,43 @@ const REGIONS = [
 ];
 
 const CATEGORIES = [
-  { key: "auto", icon: "🚗", name: "Авто та транспорт", tag: "#Авто", query: "автомобіль" },
-  { key: "property", icon: "🏠", name: "Нерухомість та земля", tag: "#Нерухомість", query: "квартира будинок приміщення" },
-  { key: "goods", icon: "📦", name: "Техніка, обладнання та речі", tag: "#Техніка_та_речі", query: "обладнання комп'ютер" }
+  {
+    key: "auto",
+    icon: "🚗",
+    name: "Авто та транспорт",
+    tag: "#Авто",
+    queries: ["автомобіль", "транспортний засіб", "легковий"],
+    hooks: [
+      "Держава зливає авто за ціною старого велосипеда, поки всі шукають на автобазарах 🤯",
+      "Перекупи ненавидять цей сайт, але це офіційний державний аукціон 👇",
+      "Як думаєте, за скільки реально заберуть цю тачку на торгах? Стартова ціна смішна:"
+    ]
+  },
+  {
+    key: "property",
+    icon: "🏠",
+    name: "Нерухомість та земля",
+    tag: "#Нерухомість",
+    queries: ["квартира", "будинок", "приміщення"],
+    hooks: [
+      "Нерухомість від банків та держави на 40-50% дешевше ринку — більшість навіть не знає, що це відкрито для всіх 🔥",
+      "Поки всі скаржаться на ціни на квадратні метри, ось що виставили на офіційні торги 👇",
+      "Чи ризикнули б купити об'єкт з державного аукціону за такою ціною? Ось розбір без прикрас:"
+    ]
+  },
+  {
+    key: "goods",
+    icon: "📦",
+    name: "Техніка, обладнання та речі",
+    tag: "#Техніка_та_речі",
+    queries: ["обладнання", "комп'ютер", "меблі"],
+    hooks: [
+      "Банки та держустанови розпродають техніку та обладнання за копійки — ось свіжий лот 👇",
+      "Готовий бізнес або техніка для дому за пів ціни на офіційному аукціоні України ⚡️",
+      "Хто встигне забрати цей лот першим? Перевірили документи через нашого бота:"
+    ]
+  }
 ];
-
 function detectRegionTag(text) {
   const lower = text.toLowerCase();
   for (const r of REGIONS) {
@@ -76,56 +110,38 @@ async function fetchLotData(lotUrl) {
       headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
     });
     const html = await res.text();
-
-    let fullTitle = "";
     const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
     const titleTagMatch = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-    if (h1Match) {
-      fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    } else if (titleTagMatch) {
-      fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
-    }
+    let fullTitle = "";
+    if (h1Match) fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    else if (titleTagMatch) fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
 
     let photoUrl = null;
     const nextImgs = [...html.matchAll(/url=(https%3A%2F%2F[^&"']+)/gi)].map(m => decodeURIComponent(m[1]));
     const rawImgs = [...html.matchAll(/(?:src|content)="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
-    const allCandidates = [...nextImgs, ...rawImgs];
-
-    for (const u of allCandidates) {
+    for (const u of [...nextImgs, ...rawImgs]) {
       const low = u.toLowerCase();
-      if (
-        (low.includes("procedure.") || low.includes("docs.") || low.includes("cdn.") || /\.(jpg|jpeg|png|webp)/i.test(low)) &&
-        !low.includes(".svg") &&
-        !low.includes("default.") &&
-        !low.includes("logo") &&
-        !low.includes("icon")
-      ) {
+      if ((low.includes("procedure.") || low.includes("docs.") || low.includes("cdn.") || /\.(jpg|jpeg|png|webp)/i.test(low)) &&
+          !low.includes(".svg") && !low.includes("default.") && !low.includes("logo") && !low.includes("icon")) {
         photoUrl = u;
         break;
       }
     }
-
-    const bodyText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-    return { fullTitle, photoUrl, bodyText };
+    return { fullTitle, photoUrl, bodyText: html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ") };
   } catch {
     return { fullTitle: "", photoUrl: null, bodyText: "" };
   }
 }
 
-async function sendPhotoAsFile(lot) {
+async function sendPhotoToTelegram(lot) {
   if (!lot.photoUrl) return false;
-
   try {
-    const imgRes = await fetch(lot.photoUrl, {
-      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
-    });
+    const imgRes = await fetch(lot.photoUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
     if (!imgRes.ok) return false;
-
     const contentType = imgRes.headers.get("content-type") || "image/jpeg";
     if (!contentType.startsWith("image/") || contentType.includes("svg")) return false;
-
     const arrayBuffer = await imgRes.arrayBuffer();
-    if (arrayBuffer.byteLength < 5000) return false; // Ігноруємо пусті іконки менше 5 КБ
+    if (arrayBuffer.byteLength < 5000) return false;
 
     const blob = new Blob([arrayBuffer], { type: contentType });
     const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
@@ -140,76 +156,86 @@ async function sendPhotoAsFile(lot) {
       `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи перед ставкою.</i>\n\n` +
       `${lot.cat.tag} ${lot.regionTag} #Аукціони`;
 
-    const keyboard = {
-      inline_keyboard: [
-        [{ text: "🔨 Відкрити лот та подати заявку", url: lot.url }],
-        [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }]
-      ]
-    };
-
     const formData = new FormData();
     formData.append("chat_id", TARGET_CHAT);
     formData.append("photo", blob, "lot.jpg");
     formData.append("caption", caption.slice(0, 1020));
     formData.append("parse_mode", "HTML");
-    formData.append("reply_markup", JSON.stringify(keyboard));
+    formData.append("reply_markup", JSON.stringify({
+      inline_keyboard: [
+        [{ text: "🔨 Відкрити лот та подати заявку", url: lot.url }],
+        [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }]
+      ]
+    }));
 
     const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
     const tgRes = await fetch(`${baseUrl}/sendPhoto`, { method: "POST", body: formData });
-    const tgData = await tgRes.json();
-    return tgData.ok;
+    return (await tgRes.json()).ok;
   } catch {
     return false;
   }
 }
+async function publishToThreads(lot) {
+  if (!THREADS_TOKEN || !THREADS_USER_ID || !lot.photoUrl) return;
+  try {
+    const hook = lot.cat.hooks[Math.floor(Math.random() * lot.cat.hooks.length)];
+    const cleanTitle = lot.title.replace(/https?:\/\/\S+/g, "").slice(0, 180).trim();
+    const postText = `${hook}\n\n${lot.cat.icon} ${cleanTitle}\n💰 Стартова ціна: ${lot.price.toLocaleString("uk-UA")} грн\n🚦 Перевірка бота: ${lot.risk.split("(")[0].trim()}\n\n👉 Усі свіжі лоти з розбором документів щодня викладаємо в нашому Telegram: t.me/auction_radar_ua`;
+
+    const graphBase = "https://graph." + "threads.net/v1.0/" + THREADS_USER_ID;
+    const createRes = await fetch(`${graphBase}/threads`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ media_type: "IMAGE", image_url: lot.photoUrl, text: postText.slice(0, 490), access_token: THREADS_TOKEN })
+    });
+    const createData = await createRes.json();
+    if (!createData.id) return;
+
+    await new Promise(r => setTimeout(r, 4000));
+    const pubRes = await fetch(`${graphBase}/threads_publish`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ creation_id: createData.id, access_token: THREADS_TOKEN })
+    });
+    if ((await pubRes.json()).id) console.log(`🧵 Опубліковано в Threads: ${lot.cat.name}`);
+  } catch {}
+}
 
 async function findAndPublishForCategory(cat) {
-  const searchUrl = "https://prozorro." + "sale/auction/?query=" + encodeURIComponent(cat.query);
-  const res = await fetch(searchUrl, {
-    headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
-  });
-  const html = await res.text();
-  const links = [...new Set([...html.matchAll(/href="([^"]*\/auction\/[A-Z0-9-]+[^"]*)"/gi)].map(m => m[1]))];
+  for (const q of cat.queries) {
+    for (let page = 1; page <= 3; page++) {
+      const searchUrl = `https://prozorro.` + `sale/auction/?query=${encodeURIComponent(q)}&page=${page}`;
+      const html = await (await fetch(searchUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+      const links = [...new Set([...html.matchAll(/href="([^"]*\/auction\/[A-Z0-9-]+[^"]*)"/gi)].map(m => m[1]))];
 
-  for (const rawLink of links.slice(0, 15)) {
-    const lotUrl = rawLink.startsWith("http") ? rawLink : "https://prozorro." + "sale" + rawLink;
-    const slug = lotUrl.split("/").pop();
-    if (!slug || sentLots.includes(slug)) continue;
+      for (const rawLink of links) {
+        const lotUrl = rawLink.startsWith("http") ? rawLink : "https://prozorro." + "sale" + rawLink;
+        const slug = lotUrl.split("/").pop();
+        if (!slug || sentLots.includes(slug)) continue;
 
-    const details = await fetchLotData(lotUrl);
-    if (!details.fullTitle || !details.photoUrl) continue;
+        const details = await fetchLotData(lotUrl);
+        if (!details.fullTitle || !details.photoUrl) continue;
+        const price = extractPrice(details.bodyText);
+        if (price < 1000 || price > MAX_PRICE) continue;
 
-    const price = extractPrice(details.bodyText);
-    if (price < 1000 || price > MAX_PRICE) continue;
+        const fullContext = details.fullTitle + " " + details.bodyText.slice(0, 2000);
+        const lot = { id: slug, title: details.fullTitle.slice(0, 320), price, cat, regionTag: detectRegionTag(fullContext), risk: getRiskTrafficLight(fullContext), url: lotUrl, photoUrl: details.photoUrl };
 
-    const fullContext = details.fullTitle + " " + details.bodyText.slice(0, 2000);
-    const lot = {
-      id: slug,
-      title: details.fullTitle.slice(0, 320),
-      price,
-      cat,
-      regionTag: detectRegionTag(fullContext),
-      risk: getRiskTrafficLight(fullContext),
-      url: lotUrl,
-      photoUrl: details.photoUrl
-    };
-
-    const ok = await sendPhotoAsFile(lot);
-    if (ok) {
-      sentLots.push(slug);
-      console.log(`✅ Опубліковано [${cat.name}] з реальним ФОТО: ${lot.title.slice(0, 50)}...`);
-      return true;
+        if (await sendPhotoToTelegram(lot)) {
+          sentLots.push(slug);
+          console.log(`✅ TG [${cat.name}] з ФОТО: ${lot.title.slice(0, 45)}...`);
+          await publishToThreads(lot);
+          return true;
+        }
+      }
     }
   }
-  console.log(`⚠️ Для категорії [${cat.name}] поки не знайдено нового лота з фото до 1 млн грн.`);
+  console.log(`⚠️ Для [${cat.name}] переглянуто 3 сторінки — нових лотів із фото поки немає.`);
   return false;
 }
 
 async function runDailyPlan() {
-  for (const cat of CATEGORIES) {
-    await findAndPublishForCategory(cat);
-  }
-  fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1000), null, 2));
+  for (const cat of CATEGORIES) await findAndPublishForCategory(cat);
+  fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1500), null, 2));
 }
-
 runDailyPlan();
