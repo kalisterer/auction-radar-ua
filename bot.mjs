@@ -73,6 +73,20 @@ function extractPrice(rawBeforeGrn) {
   return nums ? parseFloat(nums[nums.length - 1]) : 0;
 }
 
+function findRealPhoto(htmlChunk) {
+  const og = htmlChunk.match(/property="og:image"\s+content="([^"]+)"/i) || htmlChunk.match(/content="([^"]+)"\s+property="og:image"/i);
+  if (og && !og[1].includes(".svg") && !og[1].includes("default.")) return og[1];
+
+  const imgs = [...htmlChunk.matchAll(/<img[^>]+src="(https?:\/\/[^"]+)"/gi)].map(m => m[1]);
+  for (const src of imgs) {
+    const low = src.toLowerCase();
+    if (!low.includes(".svg") && !low.includes("default.") && !low.includes("logo") && !low.includes("icon")) {
+      return src;
+    }
+  }
+  return null;
+}
+
 async function getLotDetails(lotUrl) {
   try {
     const res = await fetch(lotUrl, {
@@ -89,16 +103,7 @@ async function getLotDetails(lotUrl) {
       fullTitle = titleTagMatch[1].split("|")[0].replace(/\s+/g, " ").trim();
     }
 
-    let photo = null;
-    const allImgs = [...html.matchAll(/(?:src|content)="(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
-    for (const img of allImgs) {
-      const low = img.toLowerCase();
-      if (!low.includes(".svg") && !low.includes("logo") && !low.includes("icon") && !low.includes("default") && !low.includes("avatar")) {
-        photo = img;
-        break;
-      }
-    }
-
+    const photo = findRealPhoto(html);
     const bodyText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
     return { fullTitle, photo, bodyText };
   } catch {
@@ -107,7 +112,7 @@ async function getLotDetails(lotUrl) {
 }
 
 async function sendPhotoPost(lot) {
-  if (!lot.photo) return false; // Сувора умова: без фото не публікуємо!
+  if (!lot.photo) return false;
 
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
@@ -142,6 +147,7 @@ async function sendPhotoPost(lot) {
     })
   });
   const photoData = await photoRes.json();
+  if (!photoData.ok) console.log("Помилка фото TG:", photoData.description, lot.photo);
   return photoData.ok;
 }
 
@@ -172,13 +178,8 @@ async function runRadar() {
     }
 
     let title = "";
-    let photo = null;
+    let photo = findRealPhoto(cardHtml);
     let extraText = cleanBefore;
-
-    const cardImg = cardHtml.match(/src="(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
-    if (cardImg && !cardImg[1].toLowerCase().includes(".svg") && !cardImg[1].toLowerCase().includes("default")) {
-      photo = cardImg[1];
-    }
 
     if (lotUrl !== siteUrl) {
       const details = await getLotDetails(lotUrl);
@@ -187,7 +188,7 @@ async function runRadar() {
       if (details.bodyText) extraText = details.fullTitle + " " + details.bodyText.slice(0, 2000);
     }
 
-    if (!photo) continue; // Пропускаємо лоти без фото!
+    if (!photo) continue;
 
     if (!title) {
       const sentences = cleanBefore.split(/(?<=[.!?])\s+/);
