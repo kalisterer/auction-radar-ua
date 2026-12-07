@@ -56,11 +56,40 @@ function getRiskTrafficLight(text) {
   return "🟢 ЗЕЛЕНИЙ (Прямий продаж майна, стандартні умови)";
 }
 
-function extractPrice(rawBeforeGrn) {
-  const tail = rawBeforeGrn.slice(-40).replace(/\s+/g, "").replace(",", ".");
+function extractPrice(text) {
+  const idx = text.indexOf("грн");
+  if (idx === -1) return 0;
+  const tail = text.slice(Math.max(0, idx - 35), idx).replace(/\s+/g, "").replace(",", ".");
   const nums = tail.match(/\d+(\.\d+)?/g);
-  if (!nums) return 0;
-  return parseFloat(nums[nums.length - 1]);
+  return nums ? parseFloat(nums[nums.length - 1]) : 0;
+}
+
+async function getLotDetails(lotUrl) {
+  try {
+    const res = await fetch(lotUrl, {
+      headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
+    });
+    const html = await res.text();
+
+    let fullTitle = "";
+    const h1Match = html.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+    if (h1Match) {
+      fullTitle = h1Match[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+    }
+
+    const fullText = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+    let photo = null;
+    const imgMatches = [...html.matchAll(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
+    for (const img of imgMatches) {
+      if (!img.includes(".svg") && !img.includes("logo") && !img.includes("icon")) {
+        photo = img;
+        break;
+      }
+    }
+    return { fullTitle, fullText, photo };
+  } catch {
+    return { fullTitle: "", fullText: "", photo: null };
+  }
 }
 
 async function sendTelegram(lot) {
@@ -69,11 +98,12 @@ async function sendTelegram(lot) {
 
   const caption =
     `⚡️ <b>АУКЦІОН ДО 1 МЛН ГРН</b> <i>(${kyivTime} Київ)</i>\n` +
-    `📍 Регіон: ${lot.regionTag}\n\n` +
-    `🏷 <b>Лот:</b> ${lot.title}\n` +
+    `📍 <b>Регіон:</b> ${lot.regionTag}\n\n` +
+    `🏷 <b>Що продається:</b>\n${lot.title}\n\n` +
     `💰 <b>Стартова ціна:</b> ${lot.price.toLocaleString("uk-UA")} грн\n\n` +
     `🚦 <b>Світлофор ризику:</b>\n${lot.risk}\n\n` +
-    `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи перед ставкою.</i>`;
+    `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи на майданчику перед ставкою.</i>\n\n` +
+    `${lot.regionTag} #Аукціони #ПрозорроПродажі`;
 
   const keyboard = {
     inline_keyboard: [
@@ -118,46 +148,38 @@ async function runRadar() {
     headers: { "User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36" }
   });
   const html = await res.text();
-  const parts = html.split("грн");
+  const links = [...new Set([...html.matchAll(/href="(\/auction\/[A-Z0-9-]+)"/g)].map(m => m[1]))];
 
   let published = 0;
-  for (let i = 0; i < parts.length - 1; i++) {
-    const chunk = parts[i].slice(-2500);
-    const cleanText = chunk.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-    const price = extractPrice(cleanText);
+  for (const path of links) {
+    const slug = path.replace("/auction/", "");
+    if (!slug || sentLots.includes(slug)) continue;
 
+    const lotUrl = "https://prozorro." + "sale" + path;
+    const details = await getLotDetails(lotUrl);
+    if (!details.fullTitle) continue;
+
+    const price = extractPrice(details.fullText);
     if (price < 1000 || price > MAX_PRICE) continue;
 
-    const title = cleanText.slice(-220);
-    const lotId = title.slice(-45);
-    if (sentLots.includes(lotId) || title.length < 25) continue;
-
-    let lotUrl = siteUrl;
-    const linkMatch = chunk.match(/href="(\/auction\/[^"]+)"/);
-    if (linkMatch) lotUrl = "https://prozorro." + "sale" + linkMatch[1];
-
-    let photo = null;
-    const imgMatch = chunk.match(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/i);
-    if (imgMatch && !imgMatch[1].includes(".svg")) photo = imgMatch[1];
-
     const ok = await sendTelegram({
-      title,
+      title: details.fullTitle.slice(0, 350),
       price,
-      regionTag: detectRegionTag(cleanText),
-      risk: getRiskTrafficLight(cleanText),
+      regionTag: detectRegionTag(details.fullTitle + " " + details.fullText.slice(0, 1500)),
+      risk: getRiskTrafficLight(details.fullTitle + " " + details.fullText.slice(0, 1500)),
       url: lotUrl,
-      photo
+      photo: details.photo
     });
 
     if (ok) {
-      sentLots.push(lotId);
+      sentLots.push(slug);
       published++;
       if (published >= 3) break;
     }
   }
 
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-500), null, 2));
-  console.log(`✅ Перевірено без помилок! Опубліковано нових лотів: ${published}`);
+  console.log(`✅ Готово! Опубліковано повних лотів із фото: ${published}`);
 }
 
 runRadar();
