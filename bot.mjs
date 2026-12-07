@@ -37,6 +37,17 @@ const REGIONS = [
   { keys: ["кіровоград", "кропивницьк"], tag: "#Кіровоградська_обл" }
 ];
 
+function detectCategory(text) {
+  const lower = text.toLowerCase();
+  if (/(автомобіл|легков|вантажн|причіп|трактор|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|hyundai|kia|ваз|газ|камаз|транспортн)/i.test(lower)) {
+    return { icon: "🚗", name: "Авто та транспорт", tag: "#Авто" };
+  }
+  if (/(квартир|будинок|будівл|приміщен|гараж|земельн|ділянк|нежитлов|склад|офіс|магазин)/i.test(lower)) {
+    return { icon: "🏠", name: "Нерухомість та земля", tag: "#Нерухомість" };
+  }
+  return { icon: "📦", name: "Техніка, обладнання та речі", tag: "#Техніка_та_речі" };
+}
+
 function detectRegionTag(text) {
   const lower = text.toLowerCase();
   for (const r of REGIONS) {
@@ -59,8 +70,7 @@ function getRiskTrafficLight(text) {
 function extractPrice(rawBeforeGrn) {
   const tail = rawBeforeGrn.slice(-40).replace(/\s+/g, "").replace(",", ".");
   const nums = tail.match(/\d+(\.\d+)?/g);
-  if (!nums) return 0;
-  return parseFloat(nums[nums.length - 1]);
+  return nums ? parseFloat(nums[nums.length - 1]) : 0;
 }
 
 async function getLotDetails(lotUrl) {
@@ -80,17 +90,12 @@ async function getLotDetails(lotUrl) {
     }
 
     let photo = null;
-    const ogImg = html.match(/property="og:image"\s+content="([^"]+)"/i) || html.match(/content="([^"]+)"\s+property="og:image"/i);
-    if (ogImg && !ogImg[1].includes(".svg") && !ogImg[1].includes("default")) {
-      photo = ogImg[1];
-    }
-    if (!photo) {
-      const imgMatches = [...html.matchAll(/src="(https?:\/\/[^"]+\.(jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
-      for (const img of imgMatches) {
-        if (!img.includes(".svg") && !img.includes("logo") && !img.includes("icon") && !img.includes("default")) {
-          photo = img;
-          break;
-        }
+    const allImgs = [...html.matchAll(/(?:src|content)="(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/gi)].map(m => m[1]);
+    for (const img of allImgs) {
+      const low = img.toLowerCase();
+      if (!low.includes(".svg") && !low.includes("logo") && !low.includes("icon") && !low.includes("default") && !low.includes("avatar")) {
+        photo = img;
+        break;
       }
     }
 
@@ -101,57 +106,43 @@ async function getLotDetails(lotUrl) {
   }
 }
 
-async function sendTelegram(lot) {
+async function sendPhotoPost(lot) {
+  if (!lot.photo) return false; // Сувора умова: без фото не публікуємо!
+
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
-
   const cleanTitle = lot.title.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
 
   const caption =
-    `⚡️ <b>АУКЦІОН ДО 1 МЛН ГРН</b> <i>(${kyivTime} Київ)</i>\n` +
+    `${lot.cat.icon} <b>${lot.cat.name.toUpperCase()}</b> <i>(${kyivTime} Київ)</i>\n` +
     `📍 <b>Регіон:</b> ${lot.regionTag}\n\n` +
     `🏷 <b>Що продається:</b>\n${cleanTitle}\n\n` +
     `💰 <b>Стартова ціна:</b> ${lot.price.toLocaleString("uk-UA")} грн\n\n` +
     `🚦 <b>Світлофор ризику:</b>\n${lot.risk}\n\n` +
-    `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи на майданчику перед ставкою.</i>\n\n` +
-    `${lot.regionTag} #Аукціони #ПрозорроПродажі`;
+    `⚠️ <i>Інформаційний аналіз відкритих даних. Перевіряйте документи перед ставкою.</i>\n\n` +
+    `${lot.cat.tag} ${lot.regionTag} #Аукціони`;
 
   const keyboard = {
     inline_keyboard: [
       [{ text: "🔨 Відкрити лот та подати заявку", url: lot.url }],
-      [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }],
-      [{ text: "📍 Обрати своє місто в боті (VIP)", url: "https://t.me" }]
+      [{ text: "🚗 Авто  |  🏠 Нерухомість  |  📦 Речі (Фільтр у боті)", url: "https://t.me" }],
+      [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }]
     ]
   };
 
-  if (lot.photo) {
-    const photoRes = await fetch(`${baseUrl}/sendPhoto`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        chat_id: TARGET_CHAT,
-        photo: lot.photo,
-        caption: caption.slice(0, 1020),
-        parse_mode: "HTML",
-        reply_markup: keyboard
-      })
-    });
-    const photoData = await photoRes.json();
-    if (photoData.ok) return true;
-  }
-
-  const msgRes = await fetch(`${baseUrl}/sendMessage`, {
+  const photoRes = await fetch(`${baseUrl}/sendPhoto`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
       chat_id: TARGET_CHAT,
-      text: caption,
+      photo: lot.photo,
+      caption: caption.slice(0, 1020),
       parse_mode: "HTML",
-      disable_web_page_preview: true,
       reply_markup: keyboard
     })
   });
-  return (await msgRes.json()).ok;
+  const photoData = await photoRes.json();
+  return photoData.ok;
 }
 
 async function runRadar() {
@@ -163,6 +154,8 @@ async function runRadar() {
   const parts = html.split("грн");
 
   let published = 0;
+  const savedCatalog = [];
+
   for (let i = 0; i < parts.length - 1; i++) {
     const before = parts[i].slice(-3000);
     const after = (parts[i + 1] || "").slice(0, 1500);
@@ -182,6 +175,11 @@ async function runRadar() {
     let photo = null;
     let extraText = cleanBefore;
 
+    const cardImg = cardHtml.match(/src="(https?:\/\/[^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+    if (cardImg && !cardImg[1].toLowerCase().includes(".svg") && !cardImg[1].toLowerCase().includes("default")) {
+      photo = cardImg[1];
+    }
+
     if (lotUrl !== siteUrl) {
       const details = await getLotDetails(lotUrl);
       if (details.fullTitle) title = details.fullTitle;
@@ -189,32 +187,40 @@ async function runRadar() {
       if (details.bodyText) extraText = details.fullTitle + " " + details.bodyText.slice(0, 2000);
     }
 
+    if (!photo) continue; // Пропускаємо лоти без фото!
+
     if (!title) {
       const sentences = cleanBefore.split(/(?<=[.!?])\s+/);
       title = sentences.slice(1).join(" ").trim() || cleanBefore;
     }
 
-    const lotId = (lotUrl !== siteUrl ? lotUrl : title.slice(0, 45)) + "_" + price;
-    if (sentLots.includes(lotId) || title.length < 15) continue;
-
-    const ok = await sendTelegram({
-      title: title.slice(0, 350),
+    const cat = detectCategory(title + " " + extraText.slice(0, 500));
+    const regionTag = detectRegionTag(extraText);
+    const lotObj = {
+      id: (lotUrl !== siteUrl ? lotUrl : title.slice(0, 45)) + "_" + price,
+      title: title.slice(0, 320),
       price,
-      regionTag: detectRegionTag(extraText),
+      cat,
+      regionTag,
       risk: getRiskTrafficLight(extraText),
       url: lotUrl,
       photo
-    });
+    };
 
-    if (ok) {
-      sentLots.push(lotId);
-      published++;
-      if (published >= 3) break;
+    savedCatalog.push(lotObj);
+
+    if (!sentLots.includes(lotObj.id) && title.length >= 15 && published < 3) {
+      const ok = await sendPhotoPost(lotObj);
+      if (ok) {
+        sentLots.push(lotObj.id);
+        published++;
+      }
     }
   }
 
+  fs.writeFileSync("catalog.json", JSON.stringify(savedCatalog, null, 2));
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-500), null, 2));
-  console.log(`✅ Готово! Опубліковано повних лотів: ${published}`);
+  console.log(`✅ Готово! Опубліковано лотів із ФОТО: ${published} | Збережено в каталог: ${savedCatalog.length}`);
 }
 
 runRadar();
