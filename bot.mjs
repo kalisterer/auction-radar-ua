@@ -5,7 +5,45 @@ const TARGET_CHAT = process.env.TARGET_CHAT || "@auction_radar_ua";
 const MAX_PRICE = 1000000;
 
 const DB_FILE = "sent.json";
-const sentLots = fs.existsSync(DB_FILE) ? JSON.parse(fs.readFileSync(DB_FILE, "utf8")) : [];
+let sentLots = [];
+try {
+  if (fs.existsSync(DB_FILE)) sentLots = JSON.parse(fs.readFileSync(DB_FILE, "utf8"));
+} catch {
+  sentLots = [];
+}
+
+const REGIONS = [
+  { keys: ["київ", "київськ"], tag: "#Київ_та_обл" },
+  { keys: ["хмельницьк"], tag: "#Хмельницька_обл" },
+  { keys: ["львів"], tag: "#Львівська_обл" },
+  { keys: ["одес"], tag: "#Одеська_обл" },
+  { keys: ["дніпр"], tag: "#Дніпропетровська_обл" },
+  { keys: ["харків"], tag: "#Харківська_обл" },
+  { keys: ["вінниц"], tag: "#Вінницька_обл" },
+  { keys: ["полтав"], tag: "#Полтавська_обл" },
+  { keys: ["черкас"], tag: "#Черкаська_обл" },
+  { keys: ["житомир"], tag: "#Житомирська_обл" },
+  { keys: ["рівнен", "рівне"], tag: "#Рівненська_обл" },
+  { keys: ["волин", "луцьк"], tag: "#Волинська_обл" },
+  { keys: ["тернопіл"], tag: "#Тернопільська_обл" },
+  { keys: ["івано-франківськ", "франківськ"], tag: "#Івано_Франківська_обл" },
+  { keys: ["закарпат", "ужгород", "мукачев"], tag: "#Закарпатська_обл" },
+  { keys: ["чернівец", "чернівц"], tag: "#Чернівецька_обл" },
+  { keys: ["запоріз", "запоріж"], tag: "#Запорізька_обл" },
+  { keys: ["миколаїв"], tag: "#Миколаївська_обл" },
+  { keys: ["херсон"], tag: "#Херсонська_обл" },
+  { keys: ["суми", "сумськ"], tag: "#Сумська_обл" },
+  { keys: ["чернігів"], tag: "#Чернігівська_обл" },
+  { keys: ["кіровоград", "кропивницьк"], tag: "#Кіровоградська_обл" }
+];
+
+function detectRegionTag(text) {
+  const lower = text.toLowerCase();
+  for (const r of REGIONS) {
+    if (r.keys.some(k => lower.includes(k))) return r.tag;
+  }
+  return "#Вся_Україна";
+}
 
 function getRiskTrafficLight(text) {
   const lower = text.toLowerCase();
@@ -30,7 +68,8 @@ async function sendTelegram(lot) {
   const kyivTime = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
 
   const caption =
-    `⚡️ <b>АУКЦІОН ДО 1 МЛН ГРН</b> <i>(${kyivTime} Київ)</i>\n\n` +
+    `⚡️ <b>АУКЦІОН ДО 1 МЛН ГРН</b> <i>(${kyivTime} Київ)</i>\n` +
+    `📍 Регіон: ${lot.regionTag}\n\n` +
     `🏷 <b>Лот:</b> ${lot.title}\n` +
     `💰 <b>Стартова ціна:</b> ${lot.price.toLocaleString("uk-UA")} грн\n\n` +
     `🚦 <b>Світлофор ризику:</b>\n${lot.risk}\n\n` +
@@ -40,7 +79,7 @@ async function sendTelegram(lot) {
     inline_keyboard: [
       [{ text: "🔨 Відкрити лот та подати заявку", url: lot.url }],
       [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }],
-      [{ text: "💎 VIP-радар (миттєві лоти без затримки)", url: "https://t.me" }]
+      [{ text: "📍 Обрати своє місто в боті (VIP)", url: "https://t.me" }]
     ]
   };
 
@@ -104,6 +143,7 @@ async function runRadar() {
     const ok = await sendTelegram({
       title,
       price,
+      regionTag: detectRegionTag(cleanText),
       risk: getRiskTrafficLight(cleanText),
       url: lotUrl,
       photo
@@ -117,7 +157,7 @@ async function runRadar() {
   }
 
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-500), null, 2));
-  console.log(`✅ Готово! Опубліковано лотів до 1 млн грн: ${published}`);
+  console.log(`✅ Перевірено без помилок! Опубліковано нових лотів: ${published}`);
 }
 
 runRadar();
