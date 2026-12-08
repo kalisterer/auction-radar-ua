@@ -21,7 +21,7 @@ async function publishPost(post) {
       const ct = r.headers.get("content-type") || "image/jpeg";
       if (r.ok && ct.startsWith("image/") && !ct.includes("svg")) {
         const buf = await r.arrayBuffer();
-        if (buf.byteLength > 2500) {
+        if (buf.byteLength > 5000) {
           const fd = new FormData();
           fd.append("chat_id", TARGET_CHAT);
           fd.append("photo", new Blob([buf], { type: ct }), "lot.jpg");
@@ -39,50 +39,50 @@ async function publishPost(post) {
     method: "POST", headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ chat_id: TARGET_CHAT, text: caption, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb })
   })).json();
-  if (!m.ok) console.log("Помилка TG:", m);
   return m.ok;
 }
 
 async function run() {
-  let postedCount = 0;
-
-  // 1. Авто США (autofreedom.biz)
+  // 1. Авто США (тільки реальні марки авто + рік + ціна в $)
   try {
     const usaBase = "https://autofreedom." + "biz";
     const h = await (await fetch(usaBase + "/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
     const imgTags = [...h.matchAll(/<img[^>]+>/gi)].map(m => m[0]);
+    const carRegex = /(201\d|202\d)\s+(ford|bmw|audi|toyota|volkswagen|vw|honda|nissan|mazda|jeep|dodge|hyundai|kia|lexus|mercedes|tesla|subaru|chevrolet|volvo|porsche|mitsubishi|infiniti|acura|buick|cadillac|chrysler|gmc|land rover|lincoln|mini|ram)/i;
+
     for (const tag of imgTags) {
       const srcM = tag.match(/(?:data-src|src)="([^"]+)"/i);
       const altM = tag.match(/alt="([^"]+)"/i);
       if (!srcM) continue;
       const src = srcM[1];
       const alt = (altM ? altM[1] : "").trim();
-      if (src.includes("logo") || src.includes("icon") || src.includes(".svg") || src.includes("flag")) continue;
+      if (src.includes("logo") || src.includes("icon") || src.includes(".svg") || src.includes("flag") || src.includes("cabinet")) continue;
       if (!/\.(jpg|jpeg|png|webp)/i.test(src)) continue;
 
       const idx = h.indexOf(src);
-      const around = h.slice(Math.max(0, idx - 600), idx + 1200).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      const carTitle = alt.length > 5 ? alt : (around.match(/((?:201\d|202\d)\s+[A-Za-z0-9\s-]{4,35})/)?.[1] || "");
-      if (carTitle.length < 5) continue;
-
-      const id = "usa_" + carTitle.replace(/\s+/g, "_");
-      if (sentLots.includes(id)) continue;
+      const around = h.slice(Math.max(0, idx - 600), idx + 1500).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      const titleMatch = alt.match(carRegex) ? alt : (around.match(/((?:201\d|202\d)\s+[A-Za-z0-9\s-]{3,35})/)?.[1] || "");
+      if (!carRegex.test(titleMatch)) continue;
 
       const priceM = around.match(/\$\s?([\d\s,]{3,8})/);
-      const priceStr = priceM ? `$${priceM[1].trim()} (ставка на аукціоні США)` : "Відкриті торги (США)";
+      if (!priceM) continue;
+
+      const id = "usa_" + titleMatch.replace(/\s+/g, "_");
+      if (sentLots.includes(id)) continue;
+
+      const priceStr = `$${priceM[1].trim()} (ціна на аукціоні США)`;
       const photoUrl = src.startsWith("http") ? src : usaBase + src;
 
       if (await publishPost({
         header: "🇺🇸 <b>АУКЦІОН АВТО США (COPART / IAAI)</b>",
-        title: carTitle + " — авто зі страхового аукціону США з реальними фото.",
+        title: `${titleMatch.trim()} — авто зі страхового аукціону США з реальними фото та перевіреною історією.`,
         priceStr,
         tags: "#Авто #Авто_США #Copart",
         url: usaBase + "/catalog",
         photoUrl
       })) {
         sentLots.push(id);
-        postedCount++;
-        console.log("✅ Опубліковано Авто США:", carTitle);
+        console.log("✅ Опубліковано Авто США з фото:", titleMatch.trim(), priceStr);
         break;
       }
     }
@@ -121,7 +121,6 @@ async function run() {
           photoUrl
         })) {
           sentLots.push(id);
-          postedCount++;
           doneSetam = true;
           console.log("✅ Опубліковано СЕТАМ Україна:", price, "грн");
           break;
@@ -130,35 +129,6 @@ async function run() {
       if (doneSetam) break;
     }
   } catch (e) { console.log("SETAM err:", e.message); }
-
-  // 3. Резерв з Prozorro.Продажі
-  if (postedCount === 0) {
-    try {
-      const pUrl = "https://prozorro." + "sale/auction/";
-      const h = await (await fetch(pUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const parts = h.split("грн");
-      for (let i = 0; i < parts.length - 1; i++) {
-        const clean = parts[i].slice(-2000).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-        const nums = clean.slice(-35).replace(/\s+/g, "").replace(",", ".").match(/\d+(\.\d+)?/g);
-        const price = nums ? parseFloat(nums[nums.length - 1]) : 0;
-        const id = "prz_" + clean.slice(-45) + "_" + price;
-        if (price >= 1000 && price <= MAX_PRICE_UAH && !sentLots.includes(id)) {
-          if (await publishPost({
-            header: "🇺🇦 <b>ДЕРЖАВНИЙ АУКЦІОН (ПРОЗОРРО)</b>",
-            title: clean.slice(-260),
-            priceStr: price.toLocaleString("uk-UA") + " грн",
-            tags: "#Україна #ПрозорроПродажі",
-            url: pUrl,
-            photoUrl: null
-          })) {
-            sentLots.push(id);
-            console.log("✅ Опубліковано резервний лот Prozorro:", price, "грн");
-            break;
-          }
-        }
-      }
-    } catch {}
-  }
 
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1500), null, 2));
 }
