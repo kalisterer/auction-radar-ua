@@ -61,7 +61,7 @@ function getRiskTrafficLight(text) {
   return "🟢 ЗЕЛЕНИЙ (Прямий продаж майна, стандартні умови)";
 }
 async function makeCatchyText(rawText, priceStr, sourceName) {
-  const clean = rawText.replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 320);
+  const clean = rawText.replace(/&quot;/g, '"').replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim().slice(0, 320);
   if (GEMINI_KEY) {
     try {
       const prompt = `Ти автор популярного Telegram-каналу про вигідні аукціони. Перепиши українською мовою у 3-4 живих реченнях для звичайних людей цей лот (${sourceName}, ціна ${priceStr}). Почни з інтригуючого гачка (1 рядок), далі суть що продається та чому це вигідно. Без вигадок. Дані: ${clean}`;
@@ -128,28 +128,24 @@ async function publishPost(post) {
 async function parseUsaCars() {
   try {
     const base = "https://autofreedom." + "biz";
-    const llms = await (await fetch(base + "/llms.txt", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-    const carLinks = [...new Set([...llms.matchAll(/https:\/\/autofreedom\.biz\/(?:ru\/)?catalog\/[^\s)]+/gi)].map(m => m[0]))];
-    console.log("Знайдено посилань Авто США:", carLinks.length);
+    const html = await (await fetch(base + "/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+    const blocks = html.split(/((?:201\d|202\d)\s+[A-Z][a-zA-Z0-9\s-]{3,35})/);
+    for (let i = 1; i < blocks.length; i += 2) {
+      const carName = blocks[i].trim();
+      const around = (blocks[i - 1] || "").slice(-1500) + " " + (blocks[i + 1] || "").slice(0, 1500);
+      const priceM = around.match(/\$\s?([\d\s,]{3,8})/);
+      const imgM = around.match(/(?:data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+      if (!priceM || !imgM) continue;
 
-    for (const url of carLinks.slice(0, 15)) {
-      const id = "usa_" + url;
+      const priceVal = parseInt(priceM[1].replace(/[^\d]/g, ""), 10);
+      if (priceVal < 1500 || priceVal > 45000) continue;
+
+      const id = "usa_" + carName.replace(/\s+/g, "_") + "_" + priceVal;
       if (sentLots.includes(id)) continue;
 
-      const html = await (await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
-      const ogImg = html.match(/property="og:image"\s+content="([^"]+)"/i) || html.match(/content="([^"]+)"\s+property="og:image"/i);
-      const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      const priceM = text.match(/\$\s?([\d\s,]{3,8})/);
-
-      if (!titleM || !priceM) continue;
-      const title = titleM[1].split("|")[0].replace(/\s+/g, " ").trim();
-      const priceVal = parseInt(priceM[1].replace(/[^\d]/g, ""), 10);
-      if (title.length < 6 || priceVal < 1500 || priceVal > 40000) continue;
-
-      const photoUrl = ogImg ? ogImg[1] : null;
-      const priceStr = `$${priceVal.toLocaleString("en-US")} (ціна лота в США)`;
-      const desc = await makeCatchyText(title, priceStr, "Авто зі США (Copart / IAAI)");
+      const photoUrl = imgM[1].startsWith("http") ? imgM[1] : base + imgM[1];
+      const priceStr = `$${priceVal.toLocaleString("en-US")} (ціна на торгах США)`;
+      const desc = await makeCatchyText(carName, priceStr, "Авто зі США (Copart / IAAI)");
 
       if (await publishPost({
         header: "🇺🇸 <b>АУКЦІОН АВТО США (COPART / IAAI)</b>",
@@ -158,11 +154,11 @@ async function parseUsaCars() {
         priceStr,
         risk: "🟡 ЖОВТИЙ (Авто зі страхового аукціону США — перевіряйте Carfax/VIN)",
         tags: "#Авто #Авто_США #Copart",
-        url,
+        url: base + "/catalog",
         photoUrl
       })) {
         sentLots.push(id);
-        console.log(`✅ Опубліковано Авто США: ${title} ($${priceVal})`);
+        console.log(`✅ Опубліковано Авто США з ФОТО: ${carName} ($${priceVal})`);
         return;
       }
     }
@@ -172,8 +168,9 @@ async function parseUsaCars() {
 async function parseSetamUkraine() {
   try {
     const base = "https://setam." + "net.ua";
-    const html = await (await fetch(base + "/auctions", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+    const html = await (await fetch(base + "/auctions?price_to=1000000", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
     const links = [...new Set([...html.matchAll(/href="(\/auction\/\d+)"/gi)].map(m => m[1]))];
+    console.log("Знайдено лотів СЕТАМ до 1 млн грн:", links.length);
 
     for (const path of links.slice(0, 20)) {
       const url = base + path;
@@ -189,7 +186,7 @@ async function parseSetamUkraine() {
       const price = parseFloat(priceM[1].replace(/\s+/g, "").replace(",", "."));
       if (price < 1000 || price > MAX_PRICE_UAH) continue;
 
-      const title = titleTag[1].split("- СЕТАМ")[0].split("|")[0].replace(/\s+/g, " ").trim();
+      const title = titleTag[1].split("- setam")[0].split("- СЕТАМ")[0].replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
       if (title.length < 10) continue;
 
       let photoUrl = null;
@@ -218,7 +215,7 @@ async function parseSetamUkraine() {
         photoUrl
       })) {
         sentLots.push(id);
-        console.log(`✅ Опубліковано СЕТАМ Україна: ${title.slice(0, 45)} (${priceStr})`);
+        console.log(`✅ Опубліковано СЕТАМ Україна з ФОТО: ${title.slice(0, 45)} (${priceStr})`);
         return;
       }
     }

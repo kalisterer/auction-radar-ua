@@ -1,5 +1,6 @@
 ﻿process.env.NODE_TLS_REJECT_UNAUTHORIZED = "0";
-const h1 = await (await fetch("https://autofreedom." + "biz/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-const h2 = await (await fetch("https://setam." + "net.ua/auctions", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-console.log("USA посилання:", [...new Set([...h1.matchAll(/href="([^"]*(?:lot|car|auto|catalog\/)[^"]+)"/gi)].map(m => m[1]))].slice(0, 6));
-console.log("SETAM посилання:", [...new Set([...h2.matchAll(/href="([^"]*auction[^"]*)"/gi)].map(m => m[1]))].slice(0, 6));
+const usa = await (await fetch("https://autofreedom." + "biz/llms.txt")).text();
+const setam = await (await fetch("https://setam." + "net.ua/auction/604552")).text();
+console.log("USA llms:\n", usa.slice(0, 400));
+console.log("SETAM title:", setam.match(/<title[^>]*>([\s\S]*?)<\/title>/i)?.[1]);
+console.log("SETAM ціна фрагмент:", setam.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").match(/.{0,30}грн.{0,30}/i)?.[0]);
