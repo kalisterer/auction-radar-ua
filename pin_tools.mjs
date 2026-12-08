@@ -1,6 +1,7 @@
 ﻿const BOT_TOKEN = "8934221612:AAHAN1AH-tNFTSva-c2epken7Ao3tGzfkd8";
 const CHANNEL = "@auction_radar_ua";
 const API = "https://api." + "telegram.org/bot" + BOT_TOKEN;
+const BOT_URL = "https://t." + "me/auction_radar_ua_bot";
 
 const text =
   "🛠 <b>ПРОФЕСІЙНИЙ ХАБ ІНСТРУМЕНТІВ АУКЦІОНІСТА</b>\n" +
@@ -19,10 +20,10 @@ const res = await fetch(`${API}/sendMessage`, {
     parse_mode: "HTML",
     reply_markup: {
       inline_keyboard: [
-        [{ text: "🧮 Калькулятор авто США (ДВЗ / Електро)", url: "https://t.me" }],
-        [{ text: "📉 Калькулятор застави та окупності", url: "https://t.me" }],
-        [{ text: "🚘 Перевірка VIN / МВС", url: "https://t.me" }, { text: "🏠 Аудит нерухомості", url: "https://t.me" }],
-        [{ text: "📑 Шаблони заяв та чек-листи (Безкоштовно)", url: "https://t.me" }]
+        [{ text: "🧮 Калькулятор авто США (ДВЗ / Електро)", url: BOT_URL + "?start=calc" }],
+        [{ text: "📉 Калькулятор застави та окупності", url: BOT_URL }],
+        [{ text: "🚘 Перевірка VIN / МВС", url: BOT_URL }, { text: "🏠 Аудит нерухомості", url: BOT_URL }],
+        [{ text: "📑 Шаблони заяв та чек-листи (Безкоштовно)", url: BOT_URL }]
       ]
     }
   })
