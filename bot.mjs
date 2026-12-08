@@ -21,7 +21,7 @@ async function publishPost(post) {
       const ct = r.headers.get("content-type") || "image/jpeg";
       if (r.ok && ct.startsWith("image/") && !ct.includes("svg")) {
         const buf = await r.arrayBuffer();
-        if (buf.byteLength > 5000) {
+        if (buf.byteLength > 4000) {
           const fd = new FormData();
           fd.append("chat_id", TARGET_CHAT);
           fd.append("photo", new Blob([buf], { type: ct }), "lot.jpg");
@@ -43,12 +43,12 @@ async function publishPost(post) {
 }
 
 async function run() {
-  // 1. Авто США (тільки реальні марки авто + рік + ціна в $)
+  // 1. Авто США (Марка + Рік у будь-якому порядку, наприклад Ford Fusion 2018)
   try {
     const usaBase = "https://autofreedom." + "biz";
     const h = await (await fetch(usaBase + "/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
     const imgTags = [...h.matchAll(/<img[^>]+>/gi)].map(m => m[0]);
-    const carRegex = /(201\d|202\d)\s+(ford|bmw|audi|toyota|volkswagen|vw|honda|nissan|mazda|jeep|dodge|hyundai|kia|lexus|mercedes|tesla|subaru|chevrolet|volvo|porsche|mitsubishi|infiniti|acura|buick|cadillac|chrysler|gmc|land rover|lincoln|mini|ram)/i;
+    const brandRegex = /(ford|bmw|audi|toyota|volkswagen|vw|honda|nissan|mazda|jeep|dodge|hyundai|kia|lexus|mercedes|tesla|subaru|chevrolet|volvo|porsche|mitsubishi|infiniti|acura|buick|cadillac|chrysler|gmc|land rover|lincoln|mini|ram)/i;
 
     for (const tag of imgTags) {
       const srcM = tag.match(/(?:data-src|src)="([^"]+)"/i);
@@ -61,37 +61,36 @@ async function run() {
 
       const idx = h.indexOf(src);
       const around = h.slice(Math.max(0, idx - 600), idx + 1500).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-      const titleMatch = alt.match(carRegex) ? alt : (around.match(/((?:201\d|202\d)\s+[A-Za-z0-9\s-]{3,35})/)?.[1] || "");
-      if (!carRegex.test(titleMatch)) continue;
+      const carMatch = (alt + " " + around).match(/([A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15}\s+20[12]\d|20[12]\d\s+[A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15})/);
+      if (!carMatch || !brandRegex.test(carMatch[1])) continue;
 
+      const carName = carMatch[1].trim();
       const priceM = around.match(/\$\s?([\d\s,]{3,8})/);
-      if (!priceM) continue;
-
-      const id = "usa_" + titleMatch.replace(/\s+/g, "_");
+      const id = "usa_" + carName.replace(/\s+/g, "_");
       if (sentLots.includes(id)) continue;
 
-      const priceStr = `$${priceM[1].trim()} (ціна на аукціоні США)`;
+      const priceStr = priceM ? `$${priceM[1].trim()} (ціна на аукціоні США)` : "Відкриті торги (США)";
       const photoUrl = src.startsWith("http") ? src : usaBase + src;
 
       if (await publishPost({
         header: "🇺🇸 <b>АУКЦІОН АВТО США (COPART / IAAI)</b>",
-        title: `${titleMatch.trim()} — авто зі страхового аукціону США з реальними фото та перевіреною історією.`,
+        title: `${carName} — свіжий лот зі страхового аукціону США з реальними фото та перевіреною історією.`,
         priceStr,
         tags: "#Авто #Авто_США #Copart",
         url: usaBase + "/catalog",
         photoUrl
       })) {
         sentLots.push(id);
-        console.log("✅ Опубліковано Авто США з фото:", titleMatch.trim(), priceStr);
+        console.log("✅ Опубліковано Авто США з фото:", carName, priceStr);
         break;
       }
     }
   } catch (e) { console.log("USA err:", e.message); }
 
-  // 2. Конфіскат / Нерухомість України (СЕТАМ)
+  // 2. Конфіскат / Нерухомість України (СЕТАМ) + пошук реального фото в галереї лота
   try {
     const base = "https://setam." + "net.ua";
-    for (let page = 1; page <= 4; page++) {
+    for (let page = 1; page <= 5; page++) {
       const h = await (await fetch(`${base}/auctions?page=${page}`, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const links = [...new Set([...h.matchAll(/href="(\/auction\/\d+)"/gi)].map(m => m[1]))];
       let doneSetam = false;
@@ -108,10 +107,18 @@ async function run() {
 
         const price = prices[0];
         const title = titleTag[1].split("- setam")[0].split("- СЕТАМ")[0].replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
-        const upM = lotHtml.match(/(\/upload\/[^"']+\.(?:jpg|jpeg|png))/i);
-        const photoUrl = upM ? base + upM[1] : null;
-        const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(title);
+        
+        // Шукаємо реальне фото об'єкта на сторінці СЕТАМ (ігноруючи дизайн сайту)
+        let photoUrl = null;
+        const allImgs = [...lotHtml.matchAll(/(?:href|src|data-src)="([^"]+\.(?:jpg|jpeg|png))"/gi)].map(m => m[1]);
+        for (const u of allImgs) {
+          if (!u.includes("/design/") && !u.includes("logo") && !u.includes("icon") && !u.includes("banner")) {
+            photoUrl = u.startsWith("http") ? u : base + u;
+            break;
+          }
+        }
 
+        const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(title);
         if (await publishPost({
           header: "🇺🇦 <b>КОНФІСКАТ УКРАЇНА (СЕТАМ)</b>",
           title: title.slice(0, 320),
@@ -122,7 +129,7 @@ async function run() {
         })) {
           sentLots.push(id);
           doneSetam = true;
-          console.log("✅ Опубліковано СЕТАМ Україна:", price, "грн");
+          console.log("✅ Опубліковано СЕТАМ Україна:", price, "грн", photoUrl ? "(з фото!)" : "(текст)");
           break;
         }
       }
