@@ -91,7 +91,7 @@ async function run() {
   // 2. Конфіскат / Нерухомість України (СЕТАМ)
   try {
     const base = "https://setam." + "net.ua";
-    for (const page of) {
+    for (let page = 1; page <= 4; page++) {
       const h = await (await fetch(`${base}/auctions?page=${page}`, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const links = [...new Set([...h.matchAll(/href="(\/auction\/\d+)"/gi)].map(m => m[1]))];
       let doneSetam = false;
