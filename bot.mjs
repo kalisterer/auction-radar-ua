@@ -9,39 +9,65 @@ const DB_FILE = "sent.json";
 let sentLots = [];
 try { if (fs.existsSync(DB_FILE)) sentLots = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
 
-function buildFourSentences(rawTitle, extraContext, isUsa) {
-  const cleanTitle = rawTitle.replace(/&quot;/g, '"').replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
-  if (isUsa) {
-    return (
-      `1. На американському страховому аукціоні виставлено ${cleanTitle} з відкритим доступом до торгів.\n` +
-      `2. Лоти такого класу зазвичай продаються на 35–50% дешевше за ринкову вартість аналогів в Україні.\n` +
-      `3. Перед ставкою рекомендується перевірити історію обслуговування та фотографії пошкоджень за VIN-кодом.\n` +
-      `4. Повний каталог фотографій та поточні ставки доступні за кнопкою під цим постом.`
-    );
-  }
-  const cleanCtx = extraContext.replace(/&quot;/g, '"').replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
-  const details = cleanCtx.slice(0, 260);
-  return (
-    `1. Об'єкт продажу: ${cleanTitle.slice(0, 180)}.\n` +
-    `2. Додаткові характеристики з картки лота: ${details || "реалізація через офіційний електронний майданчик"}.\n` +
-    `3. Стартова ціна сформована для відкритих торгів на пониження або підвищення залежно від раунду.\n` +
-    `4. Офіційний протокол, умови гарантійного внеску та галерея фото відкриваються за кнопкою нижче.`
-  );
+const USA_HOOKS = [
+  "🤯 <b>Перекупи забирають такі варіанти за лічені хвилини — встигни глянути!</b>",
+  "🔥 <b>Свіжий лот зі США, який в Україні коштуватиме майже вдвічі дорожче:</b>",
+  "⚡️ <b>Знахідка дня на страхових торгах Америки — ідеальний варіант під відновлення:</b>",
+  "🇺🇸 <b>Поки на автобазарах гнуть космічні ціни, ось що виставили на торги в США:</b>"
+];
+
+const UA_HOOKS = [
+  "🔥 <b>Держава та банки зливають майно на відкритих торгах — ціна нижча за ринок!</b>",
+  "💎 <b>Рідкісний лот на державному аукціоні України, повз який не можна пройти:</b>",
+  "⚡️ <b>Офіційний розпродаж конфіскату та держмайна — ціна стартує з мінімуму:</b>",
+  "📉 <b>Лот із великим дисконтом: більшість навіть не знає, що це можна купити відкрито!</b>"
+];
+
+const PRO_LIFEHACKS = [
+  "<b>Лайфхак №1 (Правило 3-го раунду):</b> На держторгах не світи свою максимальну ціну в 1-му раунді — зроби мінімальний крок, а вирішальну ставку тримай на останні 30 секунд фінального раунду.",
+  "<b>Лайфхак №2 (Повернення застави):</b> Гарантійний внесок (5–10%) не згорає при програші — майданчик зобов'язаний повернути його на твою картку протягом 3 банківських днів.",
+  "<b>Лайфхак №3 (Перевірка авто зі США):</b> Ніколи не дивись лише на головне фото — пробий VIN-код, щоб побачити, чи не продавалося це авто на аукціоні вдруге після «косметичного марафету» перекупів.",
+  "<b>Лайфхак №4 (Огляд перед ставкою):</b> У кожному лоті СЕТАМ та Прозорро вказаний телефон зберігача майна. Ти маєш законне право зателефонувати і приїхати оглянути авто чи квартиру вживу до початку торгів.",
+  "<b>Лайфхак №5 (Скриті обтяження):</b> Після виграшу конфіскованого майна на СЕТАМ усі попередні арешти виконавчої служби знімаються автоматично на підставі акта про проведені торги.",
+  "<b>Лайфхак №6 (Уцінка на повторних торгах):</b> Якщо на перший аукціон ніхто не прийшов, за 2–3 тижні лот виставляють повторно зі знижкою 15–30%. Досвідчені гравці часто чекають саме другого кола.",
+  "<b>Лайфхак №7 (Калькулятор США):</b> Закладай у бюджет авто зі США не тільки ставку та доставку в порт, а й портовий збір, розмитнення, сертифікацію та 15% резерву на приховані дрібниці під бампером.",
+  "<b>Лайфхак №8 (Перевірка прописаних):</b> Купуючи квартиру на торгах, перевір у документах лота, чи зареєстровані там мешканці — виписка через суд займає 1–2 місяці, але це легко закласти в торг.",
+  "<b>Лайфхак №9 (Голландський аукціон):</b> На гібридних торгах Прозорро ціна спочатку падає кожні кілька хвилин. Хто першим натисне кнопку «Зупинити падіння» — той забирає лот, якщо ніхто не переб'є зверху.",
+  "<b>Лайфхак №10 (Подушки безпеки США):</b> Якщо в авто зі США спрацювала подушка водія чи шторка, закладай в кошторис перепрошивку блоку SRS та реставрацію безпеки — на цьому часто економлять новачки."
+];
+
+function getRandom(arr) {
+  return arr[Math.floor(Math.random() * arr.length)];
 }
 
+function cleanBurocracy(text) {
+  return text
+    .replace(/&quot;/g, '"')
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/реєстраційний номер об['"]єкта нерухомого майна[:\s]*\d+,?/gi, "")
+    .replace(/кадастровий номер[:\s]*[\d:]+,?/gi, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
 async function publishPost(post) {
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const time = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
+  const hook = getRandom(post.isUsa ? USA_HOOKS : UA_HOOKS);
+  const hack = getRandom(PRO_LIFEHACKS);
 
   const caption =
     `${post.header} <i>(${time} Київ)</i>\n\n` +
-    `📋 <b>Короткий розбір лота:</b>\n${post.desc}\n\n` +
-    `💰 <b>Ціна:</b> ${post.priceStr}\n\n` +
+    `${hook}\n\n` +
+    `📌 <b>Суть лота:</b>\n${post.cleanSummary}\n\n` +
+    `💰 <b>Стартова ціна:</b> ${post.priceStr}\n` +
+    `📊 <b>Орієнтир по ринку:</b> ${post.marketEst}\n\n` +
+    `💡 ${hack}\n\n` +
+    `👇 <i>Обговорюємо лот у коментарях — взяли б собі такий варіант?</i>\n` +
     `${post.tags} #Аукціони`;
 
   const replyMarkup = {
     inline_keyboard: [
-      [{ text: "🔨 Відкрити лот та подати заявку", url: post.url }],
+      [{ text: "🔨 Відкрити лот, фото та подати ставку", url: post.url }],
       [{ text: "🔍 Перевірити авто по VIN / Реєстру", url: "https://prozorro.sale" }]
     ]
   };
@@ -83,7 +109,7 @@ async function publishPost(post) {
 async function run() {
   let posted = 0;
 
-  // 1. Авто США (w8shipping.ua/catalog — беремо 1-2 свіжих авто з фото)
+  // 1. Авто США (w8shipping.ua/catalog)
   try {
     const usaBase = "https://w8shipping." + "ua";
     const h = await (await fetch(usaBase + "/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
@@ -106,25 +132,29 @@ async function run() {
       if (sentLots.includes(id)) continue;
 
       const priceM = around.match(/\$\s?([\d\s,]{3,8})/);
-      const priceStr = priceM ? `$${priceM[1].trim()} (ставка на торгах США)` : "Відкриті торги (США)";
+      const rawUsd = priceM ? parseInt(priceM[1].replace(/[^\d]/g, ""), 10) : 0;
+      const priceStr = rawUsd ? `$${rawUsd.toLocaleString("en-US")} (поточна ставка в США)` : "Відкриті торги (США)";
+      const marketEst = rawUsd ? `~$${Math.round(rawUsd * 2.1).toLocaleString("en-US")} в Україні «під ключ»` : "На 35–45% дешевше ринку України";
       const photoUrl = src.startsWith("http") ? src : usaBase + src;
 
       if (await publishPost({
+        isUsa: true,
         header: "🇺🇸 <b>АУКЦІОН АВТО США (COPART / IAAI)</b>",
-        desc: buildFourSentences(carName, around, true),
+        cleanSummary: `На торги виставлено <b>${carName}</b>. Авто продається напряму зі страхового майданчика США з відкритою історією обслуговування та детальним фотозвітом пошкоджень.`,
         priceStr,
+        marketEst,
         tags: "#Авто #Авто_США #Copart",
         url: usaBase + "/catalog",
         photoUrl
       })) {
         sentLots.push(id);
         posted++;
-        console.log(`✅ [${posted}] Опубліковано Авто США з кнопками:`, carName);
+        console.log(`✅ [${posted}] Опубліковано Авто США:`, carName);
       }
     }
   } catch (e) { console.log("USA err:", e.message); }
 
-  // 2. Конфіскат / Нерухомість України (СЕТАМ — добираємо до 3-4 постів за годину)
+  // 2. Конфіскат / Нерухомість України (СЕТАМ з реальними фото)
   try {
     const base = "https://setam." + "net.ua";
     const pages = [base + "/auctions/filters/category-1", base + "/auctions?page=2", base + "/auctions?page=3", base + "/auctions?page=4", base + "/auctions?page=5"];
@@ -148,59 +178,61 @@ async function run() {
         if (!titleTag || prices.length === 0) continue;
 
         const price = prices[0];
-        const title = titleTag[1].split("- setam")[0].split("- СЕТАМ")[0].replace(/&quot;/g, '"').replace(/\s+/g, " ").trim();
-        const descMatch = text.match(/Опис лоту[:\s]+([\s\S]{30,350})/i);
-        const extraDesc = descMatch ? descMatch[1] : text.slice(200, 500);
-
+        const rawTitle = titleTag[1].split("- setam")[0].split("- СЕТАМ")[0];
+        const cleanTitle = cleanBurocracy(rawTitle).slice(0, 240);
         const photoUrl = photoM[1].startsWith("http") ? photoM[1] : base + photoM[1];
-        const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(title);
+        const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(cleanTitle);
 
         if (await publishPost({
+          isUsa: false,
           header: "🇺🇦 <b>КОНФІСКАТ УКРАЇНА (СЕТАМ)</b>",
-          desc: buildFourSentences(title, extraDesc, false),
-          priceStr: price.toLocaleString("uk-UA") + " грн",
+          cleanSummary: `${cleanTitle}. Офіційна реалізація через державний електронний аукціон із можливістю попереднього огляду об'єкта.`,
+          priceStr: `${price.toLocaleString("uk-UA")} грн`,
+          marketEst: `~${Math.round(price * 1.45).toLocaleString("uk-UA")} грн (вигода до 30–40%)`,
           tags: (isAuto ? "#Авто " : "#Нерухомість_та_майно ") + "#Україна #СЕТАМ",
           url,
           photoUrl
         })) {
           sentLots.push(id);
           posted++;
-          console.log(`✅ [${posted}] Опубліковано СЕТАМ з фото та кнопками:`, price, "грн");
+          console.log(`✅ [${posted}] Опубліковано СЕТАМ з лайфхаком:`, price, "грн");
         }
       }
     }
   } catch (e) { console.log("SETAM err:", e.message); }
 
-  // 3. Якщо вийшло менше 3 постів — добираємо свіжий лот із Prozorro.Продажі
+  // 3. Резерв з Prozorro.Продажі, щоб завжди було мінімум 3 пости
   if (posted < 3) {
     try {
       const pUrl = "https://prozorro." + "sale/auction/";
       const h = await (await fetch(pUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const parts = h.split("грн");
       for (let i = 0; i < parts.length - 1 && posted < 3; i++) {
-        const clean = parts[i].slice(-2000).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
+        const clean = cleanBurocracy(parts[i].slice(-2000).replace(/<[^>]+>/g, " "));
         const nums = clean.slice(-35).replace(/\s+/g, "").replace(",", ".").match(/\d+(\.\d+)?/g);
         const price = nums ? parseFloat(nums[nums.length - 1]) : 0;
         const id = "prz_" + clean.slice(-45) + "_" + price;
         if (price >= 1000 && price <= MAX_PRICE_UAH && !sentLots.includes(id)) {
           if (await publishPost({
+            isUsa: false,
             header: "🇺🇦 <b>ДЕРЖАВНИЙ АУКЦІОН (ПРОЗОРРО)</b>",
-            desc: buildFourSentences(clean.slice(-220), "", false),
-            priceStr: price.toLocaleString("uk-UA") + " грн",
+            cleanSummary: `${clean.slice(-220)}. Відкриті прозорі торги без посередників із фіксацією ціни в системі Prozorro.`,
+            priceStr: `${price.toLocaleString("uk-UA")} грн`,
+            marketEst: `~${Math.round(price * 1.4).toLocaleString("uk-UA")} грн по ринку`,
             tags: "#Україна #ПрозорроПродажі",
             url: pUrl,
             photoUrl: null
           })) {
             sentLots.push(id);
             posted++;
-            console.log(`✅ [${posted}] Опубліковано Prozorro з кнопками:`, price, "грн");
+            console.log(`✅ [${posted}] Опубліковано Prozorro з лайфхаком:`, price, "грн");
           }
         }
       }
     } catch {}
   }
 
-  console.log(`🎯 Разом опубліковано за цей запуск: ${posted} постів.`);
+  console.log(`🎯 Разом опубліковано за цей запуск: ${posted} експертних постів.`);
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1500), null, 2));
 }
 run();
