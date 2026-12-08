@@ -75,7 +75,7 @@ async function makeCatchyText(rawText, priceStr, sourceName) {
       if (ai) return ai.slice(0, 520);
     } catch {}
   }
-  return `🔥 <i>Свіжий лот на торгах — ціна нижча за ринок!</i>\n\n📋 <b>Що продається:</b>\n${clean}`;
+  return `🔥 <i>Гарячий лот на торгах — ціна нижча за ринок!</i>\n\n📋 <b>Що продається:</b>\n${clean}`;
 }
 
 async function publishPost(post) {
@@ -128,25 +128,27 @@ async function publishPost(post) {
 async function parseUsaCars() {
   try {
     const base = "https://autofreedom." + "biz";
-    const html = await (await fetch(base + "/catalog", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-    const parts = html.split("$");
-    for (let i = 1; i < parts.length; i++) {
-      const before = parts[i - 1].slice(-2500);
-      const after = parts[i].slice(0, 800);
-      const priceM = after.match(/^([\d\s,]{3,8})/);
-      const imgM = before.match(/(?:data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
-      const titleM = before.match(/<h[234][^>]*>([\s\S]*?)<\/h[234]>/i);
-      if (!priceM || !imgM || !titleM) continue;
+    const llms = await (await fetch(base + "/llms.txt", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+    const carLinks = [...new Set([...llms.matchAll(/https:\/\/autofreedom\.biz\/(?:ru\/)?catalog\/[^\s)]+/gi)].map(m => m[0]))];
+    console.log("Знайдено посилань Авто США:", carLinks.length);
 
-      const title = titleM[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
-      const priceVal = parseInt(priceM[1].replace(/[^\d]/g, ""), 10);
-      if (title.length < 6 || priceVal < 1500 || priceVal > 35000) continue;
-
-      const id = "usa_" + title.slice(0, 35) + "_" + priceVal;
+    for (const url of carLinks.slice(0, 15)) {
+      const id = "usa_" + url;
       if (sentLots.includes(id)) continue;
 
-      const photoUrl = imgM[1].startsWith("http") ? imgM[1] : base + imgM[1];
-      const priceStr = `$${priceVal.toLocaleString("en-US")} (орієнтир на торгах США)`;
+      const html = await (await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+      const titleM = html.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+      const ogImg = html.match(/property="og:image"\s+content="([^"]+)"/i) || html.match(/content="([^"]+)"\s+property="og:image"/i);
+      const text = html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+      const priceM = text.match(/\$\s?([\d\s,]{3,8})/);
+
+      if (!titleM || !priceM) continue;
+      const title = titleM[1].split("|")[0].replace(/\s+/g, " ").trim();
+      const priceVal = parseInt(priceM[1].replace(/[^\d]/g, ""), 10);
+      if (title.length < 6 || priceVal < 1500 || priceVal > 40000) continue;
+
+      const photoUrl = ogImg ? ogImg[1] : null;
+      const priceStr = `$${priceVal.toLocaleString("en-US")} (ціна лота в США)`;
       const desc = await makeCatchyText(title, priceStr, "Авто зі США (Copart / IAAI)");
 
       if (await publishPost({
@@ -154,9 +156,9 @@ async function parseUsaCars() {
         region: "#Авто_США",
         desc,
         priceStr,
-        risk: "🟡 ЖОВТИЙ (Авто після страхового випадку в США — перевіряйте Carfax/VIN)",
+        risk: "🟡 ЖОВТИЙ (Авто зі страхового аукціону США — перевіряйте Carfax/VIN)",
         tags: "#Авто #Авто_США #Copart",
-        url: base + "/catalog",
+        url,
         photoUrl
       })) {
         sentLots.push(id);
@@ -172,7 +174,6 @@ async function parseSetamUkraine() {
     const base = "https://setam." + "net.ua";
     const html = await (await fetch(base + "/auctions", { headers: { "User-Agent": "Mozilla/5.0" } })).text();
     const links = [...new Set([...html.matchAll(/href="(\/auction\/\d+)"/gi)].map(m => m[1]))];
-    console.log("Знайдено посилань СЕТАМ:", links.length);
 
     for (const path of links.slice(0, 20)) {
       const url = base + path;
@@ -180,24 +181,26 @@ async function parseSetamUkraine() {
       if (sentLots.includes(id)) continue;
 
       const lotHtml = await (await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const titleM = lotHtml.match(/<h1[^>]*>([\s\S]*?)<\/h1>/i);
+      const titleTag = lotHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
       const text = lotHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
       const priceM = text.match(/([\d\s]{3,12}[.,]\d{2})\s*грн/i);
-      if (!titleM || !priceM) continue;
+      if (!titleTag || !priceM) continue;
 
       const price = parseFloat(priceM[1].replace(/\s+/g, "").replace(",", "."));
       if (price < 1000 || price > MAX_PRICE_UAH) continue;
 
+      const title = titleTag[1].split("- СЕТАМ")[0].split("|")[0].replace(/\s+/g, " ").trim();
+      if (title.length < 10) continue;
+
       let photoUrl = null;
       const imgs = [...lotHtml.matchAll(/src="([^"]+\.(?:jpg|jpeg|png)[^"]*)"/gi)].map(m => m[1]);
       for (const u of imgs) {
-        if (!u.includes("logo") && !u.includes("icon") && !u.includes("banner")) {
+        if (!u.includes("logo") && !u.includes("icon") && !u.includes("banner") && !u.includes("gerb")) {
           photoUrl = u.startsWith("http") ? u : base + u;
           break;
         }
       }
 
-      const title = titleM[1].replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim();
       const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(title);
       const catTag = isAuto ? "#Авто" : "#Нерухомість_та_майно";
       const regTag = detectRegionTag(title + " " + text.slice(0, 1500));
