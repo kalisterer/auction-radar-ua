@@ -80,23 +80,23 @@ async function publishPost(post) {
     ? [
         [{ text: "🔨 Відкрити лот, фото та ставки США", url: post.url }],
         [
-          { text: "🔍 Перевірити VIN (Carfax)", url: "https://carvertical.com" },
-          { text: "🧮 Калькулятор розмитнення", url: "https://ria.com" }
+          { text: "🔍 Перевірити VIN (Carfax)", url: "https://t.me" },
+          { text: "🧮 Калькулятор розмитнення", url: "https://t.me" }
         ]
       ]
     : post.isAuto
       ? [
           [{ text: "🔨 Відкрити офіційний лот та фото", url: post.url }],
           [
-            { text: "🚘 Перевірити авто по базі МВС", url: "https://opendatabot.ua" },
-            { text: "⚖️ Реєстр боржників", url: "https://minjust.gov.ua" }
+            { text: "🚘 Перевірити авто по базі МВС", url: "https://t.me" },
+            { text: "⚖️ Реєстр боржників", url: "https://t.me" }
           ]
         ]
       : [
           [{ text: "🔨 Відкрити офіційний лот та фото", url: post.url }],
           [
-            { text: "🗺 Публічна кадастрова карта", url: "https://kadastr.live" },
-            { text: "⚖️ Перевірити арешти та борги", url: "https://minjust.gov.ua" }
+            { text: "🗺 Публічна кадастрова карта", url: "https://t.me" },
+            { text: "⚖️ Перевірити арешти та борги", url: "https://t.me" }
           ]
         ];
 
@@ -188,7 +188,7 @@ async function run() {
   // 2. Конфіскат / Нерухомість України (СЕТАМ з реальними фото)
   try {
     const base = "https://setam." + "net.ua";
-    const pages = [base + "/auctions/filters/category-1", base + "/auctions?page=2", base + "/auctions?page=3", base + "/auctions?page=4", base + "/auctions?page=5"];
+    const pages = [base + "/auctions/filters/category-1", base + "/auctions?page=2", base + "/auctions?page=3", base + "/auctions?page=4", base + "/auctions?page=5", base + "/auctions?page=6", base + "/auctions?page=7", base + "/auctions?page=8", base + "/auctions?page=9", base + "/auctions?page=10"];
     for (const pageUrl of pages) {
       if (posted >= 4) break;
       const h = await (await fetch(pageUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
@@ -270,3 +270,4 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-1500), null, 2));
 }
 run();
+
