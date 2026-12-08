@@ -1,9 +1,7 @@
-﻿name: Daily Auction Radar (Auto, Property, Goods)
+﻿name: Hourly Auction Radar
 on:
   schedule:
-    - cron: '17 8 * * *'
-    - cron: '17 12 * * *'
-    - cron: '17 16 * * *'
+    - cron: '23 * * * *'
   workflow_dispatch:
 
 permissions:
@@ -17,7 +15,7 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '20'
-      - name: Run Daily Category Radar
+      - name: Run Hourly Radar
         env:
           BOT_TOKEN: ${{ secrets.BOT_TOKEN }}
           TARGET_CHAT: ${{ secrets.TARGET_CHAT }}
@@ -25,6 +23,6 @@ jobs:
       - name: Save sent lots history
         run: |
           git config user.name "AuctionRadar Bot"
-          git config user.email "bot@github.com"
+          git config user.email "bot@https://github.com"
           git add sent.json
-          git diff --quiet && git diff --staged --quiet || (git commit -m "Update daily sent lots" && git push)
+          git diff --quiet && git diff --staged --quiet || (git commit -m "Hourly update sent lots" && git push)
