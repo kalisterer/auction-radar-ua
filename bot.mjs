@@ -131,7 +131,7 @@ async function run() {
     }
   } catch (e) { console.log("SETAM err:", e.message); }
 
-  // 3. Резерв з Prozorro.Продажі, якщо перші два джерела не дали лота
+  // 3. Резерв з Prozorro.Продажі
   if (postedCount === 0) {
     try {
       const pUrl = "https://prozorro." + "sale/auction/";
