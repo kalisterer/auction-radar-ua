@@ -170,7 +170,7 @@ async function run() {
   try {
     const base = "https://setam." + "net.ua";
     for (let p = 1; p <= 6 && state.posted < 4; p++) {
-      const u = p === 1 ? `${base}/auctions/filters/category-1` : `${base}/auctions?page=${p}`;
+      const u = p === 1 ? `${base}/auctions/filters/category-2` : p === 2 ? `${base}/auctions/filters/category-2?page=2` : p === 3 ? `${base}/auctions/filters/category-1` : `${base}/auctions?page=${p}`;
       const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const seen = new Set();
       for (const m of h.matchAll(/href="(\/auction\/\d+)"/gi)) seen.add(m.at(1));
@@ -199,7 +199,7 @@ async function run() {
           header: "🇺🇦 <b>КОНФІСКАТ УКРАЇНА (СЕТАМ)</b>",
           summary: `${title}. Офіційний електронний аукціон із можливістю попереднього огляду об'єкта.`,
           finBlock, plainFin: finBlock.replace(/<[^>]+>/g, ""),
-          tags: "#Україна #СЕТАМ #Аукціони", url: base + path, photoUrl
+          tags: (/(квартир|будинок|будівл|приміщен|гараж|земельн|ділянк|нежитлов)/i.test(title) ? "#Нерухомість " : "#Авто_та_майно ") + "#Україна #СЕТАМ", url: base + path, photoUrl
         })) {
           sentLots.push(id); state.posted++;
           console.log(`✅ [${state.posted}] СЕТАМ:`, start, "грн");
@@ -212,3 +212,4 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
+
