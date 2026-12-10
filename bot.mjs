@@ -11,101 +11,83 @@ const DB_FILE = "sent.json";
 let sentLots = [];
 try { if (fs.existsSync(DB_FILE)) sentLots = JSON.parse(fs.readFileSync(DB_FILE, "utf8")); } catch {}
 
-const USA_HOOKS = [
-  "🤯 <b>Перекупи забирають такі варіанти за лічені хвилини — встигни глянути!</b>",
-  "🔥 <b>Свіжий лот зі США, який в Україні коштуватиме майже вдвічі дорожче:</b>",
-  "⚡️ <b>Знахідка дня на страхових торгах Америки — ідеальний варіант під відновлення:</b>",
-  "🇺🇸 <b>Поки на автобазарах гнуть космічні ціни, ось що виставили на торги в США:</b>"
+const LIFEHACKS = [
+  "<b>Лайфхак №1 (Правило 3-го раунду):</b> На держторгах не світи максимальну ціну в 1-му раунді — вирішальну ставку роби на останніх 30 секундах фінального раунду.",
+  "<b>Лайфхак №2 (Повернення застави):</b> Гарантійний внесок (5–10%) не згорає при програші — майданчик повертає його на рахунок протягом 3 банківських днів.",
+  "<b>Лайфхак №3 (Перевірка VIN США):</b> Завжди перевіряй VIN-код, щоб побачити історію торгів — іноді перекупи виставляють авто вдруге після косметичного марафету.",
+  "<b>Лайфхак №4 (Огляд вживу):</b> У кожному лоті СЕТАМ є телефон зберігача. Ти маєш законне право домовитись і оглянути авто чи квартиру до початку торгів.",
+  "<b>Лайфхак №5 (Зняття арештів):</b> Після виграшу лота на СЕТАМ усі попередні арешти виконавчої служби знімаються автоматично на підставі акта про торги."
 ];
 
-const UA_HOOKS = [
-  "🔥 <b>Держава та банки зливають майно на відкритих торгах — ціна нижча за ринок!</b>",
-  "💎 <b>Рідкісний лот на державному аукціоні України, повз який не можна пройти:</b>",
-  "⚡️ <b>Офіційний розпродаж конфіскату та держмайна — ціна стартує з мінімуму:</b>",
-  "📉 <b>Лот із великим дисконтом: більшість навіть не знає, що це можна купити відкрито!</b>"
-];
+function cleanText(t) {
+  return t.replace(/&quot;/g, '"').replace(/https?:\/\/\S+/g, "").replace(/\s+/g, " ").trim();
+}
 
-const PRO_LIFEHACKS = [
-  "<b>Лайфхак №1 (Правило 3-го раунду):</b> На держторгах не світи свою максимальну ціну в 1-му раунді — зроби мінімальний крок, а вирішальну ставку тримай на останні 30 секунд фінального раунду.",
-  "<b>Лайфхак №2 (Повернення застави):</b> Гарантійний внесок (5–10%) не згорає при програші — майданчик зобов'язаний повернути його на твою картку протягом 3 банківських днів.",
-  "<b>Лайфхак №3 (Перевірка авто зі США):</b> Ніколи не дивись лише на головне фото — пробий VIN-код, щоб побачити, чи не продавалося це авто на аукціоні вдруге після «косметичного марафету» перекупів.",
-  "<b>Лайфхак №4 (Огляд перед ставкою):</b> У кожному лоті СЕТАМ та Прозорро вказаний телефон зберігача майна. Ти маєш законне право зателефонувати і приїхати оглянути авто чи квартиру вживу до початку торгів.",
-  "<b>Лайфхак №5 (Скриті обтяження):</b> Після виграшу конфіскованого майна на СЕТАМ усі попередні арешти виконавчої служби знімаються автоматично на підставі акта про проведені торги.",
-  "<b>Лайфхак №6 (Уцінка на повторних торгах):</b> Якщо на перший аукціон ніхто не прийшов, за 2–3 тижні лот виставляють повторно зі знижкою 15–30%. Досвідчені гравці часто чекають саме другого кола.",
-  "<b>Лайфхак №7 (Калькулятор США):</b> Закладай у бюджет авто зі США не тільки ставку та доставку в порт, а й портовий збір, розмитнення, сертифікацію та 15% резерву на приховані дрібниці під бампером.",
-  "<b>Лайфхак №8 (Перевірка прописаних):</b> Купуючи квартиру на торгах, перевір у документах лота, чи зареєстровані там мешканці — виписка через суд займає 1–2 місяці, але це легко закласти в торг.",
-  "<b>Лайфхак №9 (Підводний ПДВ 20%):</b> Уважно читай в описі лота фразу «з ПДВ» чи «без ПДВ». Іноді до фінальної ставки банківського або комунального майна додається 20% податку зверху.",
-  "<b>Лайфхак №10 (Штрафмайданчик і ключі):</b> На 70% конфіскованих авто на СЕТАМ немає ключів або сів акумулятор. Одразу закладай у бюджет 3 000–5 000 грн на виїзного майстра з виготовлення чип-ключа та евакуатор."
-];
+function getExactPrice(text, label) {
+  const m = text.match(new RegExp(label + "[^\\d]{1,25}([\\d\\s]{2,15}[.,]\\d{2})\\s*грн", "i"));
+  return m ? parseFloat(m.at(1).replace(/\s+/g, "").replace(",", ".")) : 0;
+}
 
-function getRandom(arr) { return arr[Math.floor(Math.random() * arr.length)]; }
-
-function cleanBurocracy(text) {
-  return text
-    .replace(/&quot;/g, '"')
-    .replace(/https?:\/\/\S+/g, "")
-    .replace(/реєстраційний номер об['"]єкта нерухомого майна[:\s]*\d+,?/gi, "")
-    .replace(/кадастровий номер[:\s]*[\d:]+,?/gi, "")
-    .replace(/\s+/g, " ")
-    .trim();
+async function getMarketPrice(carName) {
+  try {
+    const yMatch = carName.match(/(20[12]\d)/);
+    const y = yMatch ? yMatch.at(0) : null;
+    const w = carName.replace(/20[12]\d/, "").trim().toLowerCase().split(/\s+/);
+    if (!y || w.length < 2) return 0;
+    const u = "https://auto." + "https://ria.com" + y + "&year_lte=" + y + "&keyword=" + encodeURIComponent(w.at(0) + " " + w.at(1));
+    const res = await fetch(u, { signal: AbortSignal.timeout(4000), headers: { "User-Agent": "Mozilla/5.0" } });
+    if (!res.ok) return 0;
+    const html = await res.text();
+    const list = [];
+    for (const m of html.matchAll(/data-main-price="(\d{4,6})"/g)) {
+      const p = parseInt(m.at(1), 10);
+      if (p >= 2500 && p <= 90000) list.push(p);
+    }
+    if (list.length < 3) return 0;
+    list.sort((a, b) => a - b);
+    return list.at(Math.floor(list.length / 2));
+  } catch { return 0; }
 }
 async function sendToThreads(post) {
   if (!THREADS_TOKEN || !THREADS_USER_ID) return;
   try {
-    const hook = getRandom(post.isUsa ? USA_HOOKS : UA_HOOKS).replace(/<[^>]+>/g, "");
-    const cleanText = post.cleanSummary.replace(/<[^>]+>/g, "").slice(0, 210);
-    const text = `${hook}\n\n${cleanText}\n\n💰 Старт: ${post.priceStr}\n📊 Ринок: ${post.marketEst}\n\n👉 Усі свіжі лоти, фото та калькулятор розмитнення забирайте в нашому Telegram: t.me/auction_radar_ua`;
+    const txt = `🔥 Свіжий лот на торгах:\n\n${post.summary.replace(/<[^>]+>/g, "").slice(0, 220)}\n\n${post.plainFin}\n\n👉 Більше лотів та калькулятор розмитнення в Telegram: t.me/auction_radar_ua`;
     const api = "https://graph." + "threads.net/v1.0/" + THREADS_USER_ID;
-    const payload = post.photoUrl
-      ? { media_type: "IMAGE", image_url: post.photoUrl, text: text.slice(0, 490), access_token: THREADS_TOKEN }
-      : { media_type: "TEXT", text: text.slice(0, 490), access_token: THREADS_TOKEN };
-    const r1 = await (await fetch(`${api}/threads`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload) })).json();
+    const body = post.photoUrl ? { media_type: "IMAGE", image_url: post.photoUrl, text: txt.slice(0, 490), access_token: THREADS_TOKEN } : { media_type: "TEXT", text: txt.slice(0, 490), access_token: THREADS_TOKEN };
+    const r1 = await (await fetch(`${api}/threads`, { method: "POST", signal: AbortSignal.timeout(5000), headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })).json();
     if (!r1.id) return;
-    await new Promise(r => setTimeout(r, 4000));
-    const r2 = await (await fetch(`${api}/threads_publish`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ creation_id: r1.id, access_token: THREADS_TOKEN }) })).json();
-    if (r2.id) console.log("🧵 Опубліковано в Threads!");
-  } catch (e) { console.log("Threads err:", e.message); }
+    await new Promise(r => setTimeout(r, 3500));
+    await fetch(`${api}/threads_publish`, { method: "POST", signal: AbortSignal.timeout(5000), headers: { "Content-Type": "application/json" }, body: JSON.stringify({ creation_id: r1.id, access_token: THREADS_TOKEN }) });
+    console.log("🧵 Опубліковано в Threads!");
+  } catch {}
 }
 
 async function publishPost(post) {
   const baseUrl = "https://api." + "telegram.org/bot" + BOT_TOKEN;
   const botUrl = "https://t." + "me/auction_radar_ua_bot";
   const time = new Date().toLocaleTimeString("uk-UA", { timeZone: "Europe/Kyiv", hour: "2-digit", minute: "2-digit" });
-  const hook = getRandom(post.isUsa ? USA_HOOKS : UA_HOOKS);
-  const hack = getRandom(PRO_LIFEHACKS);
+  const hack = LIFEHACKS.at(Math.floor(Math.random() * LIFEHACKS.length));
 
   const caption =
     `${post.header}  <code>${time}</code>\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
-    `<blockquote>${hook}</blockquote>\n\n` +
-    `▪️ <b>ОБ'ЄКТ ТОРГІВ:</b>\n${post.cleanSummary}\n\n` +
-    `💵 <b>СТАРТ:</b>  <code>${post.priceStr}</code>\n` +
-    `📈 <b>РИНОК:</b>  <code>${post.marketEst}</code>\n` +
+    `▪️ <b>ОБ'ЄКТ ТОРГІВ:</b>\n${post.summary}\n\n` +
+    `${post.finBlock}\n` +
     `━━━━━━━━━━━━━━━━━━━━\n` +
     `<blockquote>💡 ${hack}</blockquote>\n\n` +
-    `💬 <i>Обговорення в коментарях 👇</i>\n` +
+    `💬 <i>Обговорення лота в коментарях 👇</i>\n` +
     `${post.tags} #Аукціони`;
 
-  const toolButtons = post.isUsa
-    ? [
-        [{ text: "🔨 Відкрити лот, фото та ставки США", url: post.url }],
-        [{ text: "🔍 Перевірити VIN (Carfax)", url: botUrl }, { text: "🧮 Калькулятор розмитнення", url: botUrl + "?start=calc" }]
-      ]
-    : post.isAuto
-      ? [
-          [{ text: "🔨 Відкрити офіційний лот та фото", url: post.url }],
-          [{ text: "🚘 Перевірити авто (МВС)", url: botUrl }, { text: "⚖️ Реєстр боржників", url: botUrl }]
-        ]
-      : [
-          [{ text: "🔨 Відкрити офіційний лот та фото", url: post.url }],
-          [{ text: "🗺 Кадастрова карта", url: botUrl }, { text: "⚖️ Перевірити арешти", url: botUrl }]
-        ];
-
-  const replyMarkup = { inline_keyboard: toolButtons };
+  const kb = {
+    inline_keyboard: [
+      [{ text: "🔨 Відкрити офіційний лот та фото", url: post.url }],
+      [{ text: "🧮 Калькулятор США", url: botUrl + "?start=calc" }, { text: "🔍 Перевірити авто / майно", url: botUrl }]
+    ]
+  };
 
   if (post.photoUrl) {
     try {
-      const r = await fetch(post.photoUrl, { headers: { "User-Agent": "Mozilla/5.0" } });
+      const r = await fetch(post.photoUrl, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } });
       const ct = r.headers.get("content-type") || "image/jpeg";
       if (r.ok && ct.startsWith("image/") && !ct.includes("svg")) {
         const buf = await r.arrayBuffer();
@@ -115,8 +97,8 @@ async function publishPost(post) {
           fd.append("photo", new Blob([buf], { type: ct }), "lot.jpg");
           fd.append("caption", caption.slice(0, 1020));
           fd.append("parse_mode", "HTML");
-          fd.append("reply_markup", JSON.stringify(replyMarkup));
-          const res = await (await fetch(`${baseUrl}/sendPhoto`, { method: "POST", body: fd })).json();
+          fd.append("reply_markup", JSON.stringify(kb));
+          const res = await (await fetch(`${baseUrl}/sendPhoto`, { method: "POST", signal: AbortSignal.timeout(8000), body: fd })).json();
           if (res.ok) { await sendToThreads(post); return true; }
         }
       }
@@ -124,113 +106,109 @@ async function publishPost(post) {
   }
 
   const m = await (await fetch(`${baseUrl}/sendMessage`, {
-    method: "POST",
+    method: "POST", signal: AbortSignal.timeout(6000),
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ chat_id: TARGET_CHAT, text: caption, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: replyMarkup })
+    body: JSON.stringify({ chat_id: TARGET_CHAT, text: caption, parse_mode: "HTML", disable_web_page_preview: true, reply_markup: kb })
   })).json();
   if (m.ok) await sendToThreads(post);
   return m.ok;
 }
-async function run() {
-  let posted = 0;
-
-  // 1. Авто США (перебір 10 сторінок каталогу)
+async function parseUsa(state) {
   try {
     const usaBase = "https://w8shipping." + "ua";
-    for (let uPage = 1; uPage <= 10 && posted < 2; uPage++) {
-      const pageLink = uPage === 1 ? `${usaBase}/catalog` : `${usaBase}/catalog?page=${uPage}`;
-      const h = await (await fetch(pageLink, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const imgMatches = [...h.matchAll(/<img[^>]+>/gi)].map(m => m[0]);
-      for (const tag of imgMatches) {
-        if (posted >= 2) break;
+    for (let p = 1; p <= 5 && state.posted < 2; p++) {
+      const link = p === 1 ? `${usaBase}/catalog` : `${usaBase}/catalog?page=${p}`;
+      const h = await (await fetch(link, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
+      for (const m of h.matchAll(/<img[^>]+>/gi)) {
+        if (state.posted >= 2) break;
+        const tag = m.at(0);
         const srcM = tag.match(/(?:data-src|src)="([^"]+\.(?:jpg|jpeg|png|webp)[^"]*)"/i);
+        const src = srcM ? srcM.at(1) : null;
+        if (!src || src.includes("logo") || src.includes("icon") || src.includes("banner")) continue;
         const altM = tag.match(/alt="([^"]+)"/i);
-        if (!srcM) continue;
-        const src = srcM[1];
-        if (src.includes("logo") || src.includes("icon") || src.includes("banner")) continue;
-
+        const alt = altM ? altM.at(1) : "";
         const idx = h.indexOf(src);
-        const around = h.slice(Math.max(0, idx - 600), idx + 1500).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-        const carMatch = ((altM ? altM[1] : "") + " " + around).match(/(20[12]\d\s+[A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15}|[A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15}\s+20[12]\d)/);
-        if (!carMatch) continue;
+        const around = h.slice(Math.max(0, idx - 500), idx + 1200).replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
+        const carM = (alt + " " + around).match(/(20[12]\d\s+[A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15}|[A-Za-z-]{3,15}\s+[A-Za-z0-9-]{2,15}\s+20[12]\d)/);
+        const carName = carM ? carM.at(1).trim() : null;
+        if (!carName) continue;
 
-        const carName = carMatch[1].trim();
         const id = "w8_" + carName.replace(/\s+/g, "_");
         if (sentLots.includes(id)) continue;
 
-        const priceM = around.match(/\$\s?([\d\s,]{3,8})/);
-        const rawUsd = priceM ? parseInt(priceM[1].replace(/[^\d]/g, ""), 10) : 0;
-        const priceStr = rawUsd ? `$${rawUsd.toLocaleString("en-US")} (поточна ставка в США)` : "Відкриті торги (США)";
-        const marketEst = rawUsd ? `~$${Math.round(rawUsd * 2.1).toLocaleString("en-US")} в Україні «під ключ»` : "На 35–45% дешевше ринку України";
-        const photoUrl = src.startsWith("http") ? src : usaBase + src;
+        const usdM = around.match(/\$\s?([\d\s,]{3,8})/);
+        const usd = usdM ? parseInt(usdM.at(1).replace(/[^\d]/g, ""), 10) : 0;
+        const market = await getMarketPrice(carName);
+        let finBlock = `💵 <b>СТАВКА В США:</b>  <code>${usd ? "$" + usd.toLocaleString("en-US") : "Активні торги"}</code>`;
+        if (usd >= 800) {
+          const totalNoRep = usd + Math.round(usd * 0.44 + 2450);
+          finBlock += `\n🏁 <b>В УКРАЇНІ (БЕЗ РЕМОНТУ):</b>  <code>~$${totalNoRep.toLocaleString("en-US")}</code>`;
+          if (market > totalNoRep) finBlock += `\n🇺🇦 <b>РИНОК AUTO.RIA:</b>  <code>~$${market.toLocaleString("en-US")}</code>\n💰 <b>ЗАПАС НА РЕМОНТ/ВИГОДУ:</b>  <code>~$${(market - totalNoRep).toLocaleString("en-US")}</code>`;
+        } else if (market) {
+          finBlock += `\n🇺🇦 <b>РИНОК AUTO.RIA:</b>  <code>~$${market.toLocaleString("en-US")}</code>`;
+        }
 
+        const photoUrl = src.startsWith("http") ? src : usaBase + src;
         if (await publishPost({
-          isUsa: true,
-          isAuto: true,
           header: "🇺🇸 <b>АУКЦІОН АВТО США (COPART / IAAI)</b>",
-          cleanSummary: `На торги виставлено <b>${carName}</b>. Авто продається напряму зі страхового майданчика США з відкритою історією обслуговування та детальним фотозвітом пошкоджень.`,
-          priceStr,
-          marketEst,
-          tags: "#Авто #Авто_США #Copart",
-          url: pageLink,
-          photoUrl
+          summary: `Автомобіль: <b>${carName}</b>. Реалізація зі страхового майданчика США з відкритою історією та фотофіксацією стану.`,
+          finBlock, plainFin: finBlock.replace(/<[^>]+>/g, ""),
+          tags: "#Авто #Авто_США #Copart", url: link, photoUrl
         })) {
-          sentLots.push(id);
-          posted++;
-          console.log(`✅ [${posted}] Опубліковано Авто США (стор. ${uPage}):`, carName);
+          sentLots.push(id); state.posted++;
+          console.log(`✅ [${state.posted}] США:`, carName);
         }
       }
     }
   } catch (e) { console.log("USA err:", e.message); }
+}
+async function run() {
+  console.log("🚀 Старт перевірки лотів...");
+  const state = { posted: 0 };
+  await parseUsa(state);
 
-  // 2. Конфіскат / Нерухомість України (перебір 12 сторінок СЕТАМ)
   try {
     const base = "https://setam." + "net.ua";
-    for (let sPage = 1; sPage <= 12 && posted < 4; sPage++) {
-      const pageUrl = sPage === 1 ? `${base}/auctions/filters/category-1` : `${base}/auctions?page=${sPage}`;
-      const h = await (await fetch(pageUrl, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
-      const links = [...new Set([...h.matchAll(/href="(\/auction\/\d+)"/gi)].map(m => m[1]))];
-      for (const path of links) {
-        if (posted >= 4) break;
-        const url = base + path;
+    for (let p = 1; p <= 6 && state.posted < 4; p++) {
+      const u = p === 1 ? `${base}/auctions/filters/category-1` : `${base}/auctions?page=${p}`;
+      const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
+      const seen = new Set();
+      for (const m of h.matchAll(/href="(\/auction\/\d+)"/gi)) seen.add(m.at(1));
+      for (const path of seen) {
+        if (state.posted >= 4) break;
         const id = "setam_" + path;
         if (sentLots.includes(id)) continue;
-
-        const lotHtml = await (await fetch(url, { headers: { "User-Agent": "Mozilla/5.0" } })).text();
+        const lotHtml = await (await fetch(base + path, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
         const photoM = lotHtml.match(/["']((?:https:\/\/setam\.net\.ua)?\/images\/users\/[^"']+\.(?:jpg|jpeg|png))["']/i);
         if (!photoM) continue;
 
-        const titleTag = lotHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
         const text = lotHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
-        const prices = [...text.matchAll(/([\d\s]{2,14}[.,]\d{2})\s*грн/gi)].map(m => parseFloat(m[1].replace(/\s+/g, "").replace(",", "."))).filter(n => n >= 500 && n <= MAX_PRICE_UAH);
-        if (!titleTag || prices.length === 0) continue;
+        const start = getExactPrice(text, "Стартова ціна");
+        if (start < 500 || start > MAX_PRICE_UAH) continue;
 
-        const price = prices[0];
-        const rawTitle = titleTag[1].split("- setam")[0].split("- СЕТАМ")[0];
-        const cleanTitle = cleanBurocracy(rawTitle).slice(0, 240);
-        const photoUrl = photoM[1].startsWith("http") ? photoM[1] : base + photoM[1];
-        const isAuto = /(автомобіл|легков|вантажн|volkswagen|toyota|renault|skoda|ford|bmw|audi|mercedes|opel|nissan|ваз)/i.test(cleanTitle);
+        const dep = getExactPrice(text, "Гарантійний внесок");
+        const dateM = text.match(/Дата проведення аукціону[:\s]+(\d{1,2}\s+[а-яіїєґ]+\s+202\d)/i);
+        const dateStr = dateM ? dateM.at(1) : "Реєстрація учасників";
+        const titleM = lotHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
+        const rawTitle = titleM ? titleM.at(1).split("- setam").at(0).split("- СЕТАМ").at(0) : "";
+        const title = cleanText(rawTitle).slice(0, 180);
+        const photoUrl = photoM.at(1).startsWith("http") ? photoM.at(1) : base + photoM.at(1);
+        const finBlock = `💵 <b>СТАРТОВА ЦІНА:</b>  <code>${start.toLocaleString("uk-UA")} грн</code>\n🔐 <b>ГАРАНТІЙНИЙ ВНЕСОК:</b>  <code>${dep ? dep.toLocaleString("uk-UA") + " грн" : "5%"}</code>\n📅 <b>ДАТА АУКЦІОНУ:</b>  <code>${dateStr}</code>`;
 
         if (await publishPost({
-          isUsa: false,
-          isAuto,
           header: "🇺🇦 <b>КОНФІСКАТ УКРАЇНА (СЕТАМ)</b>",
-          cleanSummary: `${cleanTitle}. Офіційна реалізація через державний електронний аукціон із можливістю попереднього огляду об'єкта.`,
-          priceStr: `${price.toLocaleString("uk-UA")} грн`,
-          marketEst: `~${Math.round(price * 1.45).toLocaleString("uk-UA")} грн (вигода до 30–40%)`,
-          tags: (isAuto ? "#Авто " : "#Нерухомість_та_майно ") + "#Україна #СЕТАМ",
-          url,
-          photoUrl
+          summary: `${title}. Офіційний електронний аукціон із можливістю попереднього огляду об'єкта.`,
+          finBlock, plainFin: finBlock.replace(/<[^>]+>/g, ""),
+          tags: "#Україна #СЕТАМ #Аукціони", url: base + path, photoUrl
         })) {
-          sentLots.push(id);
-          posted++;
-          console.log(`✅ [${posted}] Опубліковано СЕТАМ (стор. ${sPage}):`, price, "грн");
+          sentLots.push(id); state.posted++;
+          console.log(`✅ [${state.posted}] СЕТАМ:`, start, "грн");
         }
       }
     }
   } catch (e) { console.log("SETAM err:", e.message); }
 
-  console.log(`🎯 Разом опубліковано за цей запуск: ${posted} постів.`);
+  console.log(`🎯 Готово! Опубліковано: ${state.posted}`);
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
