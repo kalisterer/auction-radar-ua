@@ -169,7 +169,7 @@ async function run() {
 
   try {
     const base = "https://setam." + "net.ua";
-    for (let p = 1; p <= 12 && state.posted < 4; p++) {
+    for (let p = 1; p <= 4 && state.posted < 4; p++) {
       const u = `${base}/auctions?page=${p}`;
       const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const seen = new Set();
@@ -212,6 +212,7 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
+
 
 
 
