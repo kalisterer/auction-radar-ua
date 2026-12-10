@@ -116,7 +116,7 @@ async function publishPost(post) {
 async function parseUsa(state) {
   try {
     const usaBase = "https://w8shipping." + "ua";
-    for (let p = 1; p <= 5 && state.posted < 2; p++) {
+    for (let p = 1; p <= 15 && state.posted < 2; p++) {
       const link = p === 1 ? `${usaBase}/catalog` : `${usaBase}/catalog?page=${p}`;
       const h = await (await fetch(link, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       for (const m of h.matchAll(/<img[^>]+>/gi)) {
@@ -170,7 +170,7 @@ async function run() {
   try {
     const base = "https://setam." + "net.ua";
     for (let p = 1; p <= 4 && state.posted < 4; p++) {
-      const u = `${base}/auctions?page=${p}`;
+      const queries = ["квартира", "будинок", "ділянка", "автомобіль"]; const q = queries[(p - 1) % queries.length]; const u = `${base}/auctions/filters/search-${encodeURIComponent(q)}?page=${Math.ceil(p / 4)}`;
       const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const seen = new Set();
       for (const m of h.matchAll(/href="(\/auction\/\d+)"/gi)) seen.add(m.at(1));
@@ -212,6 +212,7 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
+
 
 
 
