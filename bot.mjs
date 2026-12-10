@@ -170,7 +170,7 @@ async function run() {
   try {
     const base = "https://setam." + "net.ua";
     for (let p = 1; p <= 12 && state.posted < 4; p++) {
-      const u = p <= 4 ? `${base}/auctions/filters/category-2?page=${p}` : p <= 7 ? `${base}/auctions/filters/category-1?page=${p - 4}` : `${base}/auctions?page=${p - 7}`;
+      const u = `${base}/auctions?page=${p}`;
       const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const seen = new Set();
       for (const m of h.matchAll(/href="(\/auction\/\d+)"/gi)) seen.add(m.at(1));
@@ -180,7 +180,7 @@ async function run() {
         if (sentLots.includes(id)) continue;
         const lotHtml = await (await fetch(base + path, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
         const photoM = lotHtml.match(/["']((?:https:\/\/setam\.net\.ua)?\/images\/users\/[^"']+\.(?:jpg|jpeg|png))["']/i);
-        const allowNoPhoto = p >= 3;
+        const allowNoPhoto = p >= 2;
 
         const text = lotHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
         const start = getExactPrice(text, "Стартова ціна");
@@ -212,5 +212,6 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
+
 
 
