@@ -5,7 +5,7 @@ const BOT_TOKEN = process.env.BOT_TOKEN || "8934221612:AAHAN1AH-tNFTSva-c2epken7
 const TARGET_CHAT = process.env.TARGET_CHAT || "@auction_radar_ua";
 const THREADS_TOKEN = process.env.THREADS_TOKEN || "";
 const THREADS_USER_ID = process.env.THREADS_USER_ID || "";
-const MAX_PRICE_UAH = 1000000;
+const MAX_PRICE_UAH = 5000000;
 
 const DB_FILE = "sent.json";
 let sentLots = [];
@@ -169,8 +169,8 @@ async function run() {
 
   try {
     const base = "https://setam." + "net.ua";
-    for (let p = 1; p <= 6 && state.posted < 4; p++) {
-      const u = p === 1 ? `${base}/auctions/filters/category-2` : p === 2 ? `${base}/auctions/filters/category-2?page=2` : p === 3 ? `${base}/auctions/filters/category-1` : `${base}/auctions?page=${p}`;
+    for (let p = 1; p <= 12 && state.posted < 4; p++) {
+      const u = p <= 4 ? `${base}/auctions/filters/category-2?page=${p}` : p <= 7 ? `${base}/auctions/filters/category-1?page=${p - 4}` : `${base}/auctions?page=${p - 7}`;
       const h = await (await fetch(u, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
       const seen = new Set();
       for (const m of h.matchAll(/href="(\/auction\/\d+)"/gi)) seen.add(m.at(1));
@@ -180,7 +180,7 @@ async function run() {
         if (sentLots.includes(id)) continue;
         const lotHtml = await (await fetch(base + path, { signal: AbortSignal.timeout(5000), headers: { "User-Agent": "Mozilla/5.0" } })).text();
         const photoM = lotHtml.match(/["']((?:https:\/\/setam\.net\.ua)?\/images\/users\/[^"']+\.(?:jpg|jpeg|png))["']/i);
-        if (!photoM) continue;
+        const allowNoPhoto = p >= 3;
 
         const text = lotHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
         const start = getExactPrice(text, "Стартова ціна");
@@ -192,7 +192,7 @@ async function run() {
         const titleM = lotHtml.match(/<title[^>]*>([\s\S]*?)<\/title>/i);
         const rawTitle = titleM ? titleM.at(1).split("- setam").at(0).split("- СЕТАМ").at(0) : "";
         const title = cleanText(rawTitle).slice(0, 180);
-        const photoUrl = photoM.at(1).startsWith("http") ? photoM.at(1) : base + photoM.at(1);
+        if (!photoM && !allowNoPhoto) continue; const photoUrl = photoM ? (photoM.at(1).startsWith("http") ? photoM.at(1) : base + photoM.at(1)) : null;
         const finBlock = `💵 <b>СТАРТОВА ЦІНА:</b>  <code>${start.toLocaleString("uk-UA")} грн</code>\n🔐 <b>ГАРАНТІЙНИЙ ВНЕСОК:</b>  <code>${dep ? dep.toLocaleString("uk-UA") + " грн" : "5%"}</code>\n📅 <b>ДАТА АУКЦІОНУ:</b>  <code>${dateStr}</code>`;
 
         if (await publishPost({
@@ -212,4 +212,5 @@ async function run() {
   fs.writeFileSync(DB_FILE, JSON.stringify(sentLots.slice(-250), null, 2));
 }
 run();
+
 
